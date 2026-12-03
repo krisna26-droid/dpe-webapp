@@ -7,6 +7,7 @@ use App\Models\MonthlyReport;
 use App\Models\QuarterlyReport;
 use App\Models\QuarterlyReportFile;
 use App\Models\Student;
+use App\Models\StudentAttendanceAudit;
 use App\Models\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -122,8 +123,14 @@ class StudentPortalService
                 'classGroup.memberships' => fn ($q) => $q->where('student_id', $student->id),
                 'sessionStudents.student.enrollments', 'classGroup.memberships.student.enrollments'])->get();
 
-        return $sessions->filter(fn ($session) => $this->attendance->eligibleToAttach($student, $session)
-            && (! $session->class_group_id ? $session->sessionStudents->contains('student_id', $student->id) : true))
+        $participantSessionIds = $sessions
+            ->filter(fn (LessonSession $session) => $session->sessionStudents->isNotEmpty())
+            ->modelKeys();
+        $makeupSessionIds = StudentAttendanceAudit::currentMakeupSessionIds($student->id, $participantSessionIds)->flip();
+
+        return $sessions->filter(fn (LessonSession $session) => $makeupSessionIds->has($session->id)
+            || ($this->attendance->eligibleToAttach($student, $session)
+                && ($session->class_group_id !== null || $session->sessionStudents->isNotEmpty())))
             ->map(function ($session) use ($student) {
                 $date = $this->attendance->meetingAt($session);
                 $superseded = $this->attendance->isSuperseded($session);

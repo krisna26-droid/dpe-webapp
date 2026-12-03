@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Branch;
 use App\Models\ClassGroup;
 use App\Models\ClassGroupMembership;
+use App\Models\ClassLearningSession;
+use App\Models\ClassLearningSessionEnrollment;
 use App\Models\LessonSession;
 use App\Models\Program;
 use App\Models\SessionStudent;
@@ -330,6 +332,54 @@ class StudentPortalAttendanceWorkflowTest extends TestCase
         $this->assertNull($response->viewData('meetingProgress')['recorded_count']);
         $this->setVisibility($this->branch, true);
         $this->get(route('student.dashboard'))->assertOk()->assertSee('2/8');
+    }
+
+    public function test_portal_counts_a_recorded_makeup_and_regular_lesson_on_the_same_day(): void
+    {
+        $this->program->update(['class_type' => 'regular']);
+        $group = ClassGroup::create([
+            'id' => (string) Str::uuid(), 'branch_id' => $this->branch->id, 'program_id' => $this->program->id,
+            'default_teacher_id' => $this->teacher->id, 'code' => 'REG-B', 'name' => 'Regular B', 'is_active' => true,
+        ]);
+        $makeupSlot = ClassLearningSession::create([
+            'id' => (string) Str::uuid(), 'class_group_id' => $group->id, 'name' => 'Sesi 1',
+        ]);
+        $regularSlot = ClassLearningSession::create([
+            'id' => (string) Str::uuid(), 'class_group_id' => $group->id, 'name' => 'Sesi 2',
+        ]);
+        $membership = ClassGroupMembership::create([
+            'id' => (string) Str::uuid(), 'class_group_id' => $group->id, 'student_id' => $this->student->id,
+            'starts_on' => '2026-10-01', 'session_selection_from' => '2026-10-01',
+        ]);
+        ClassLearningSessionEnrollment::create([
+            'id' => (string) Str::uuid(), 'class_group_membership_id' => $membership->id,
+            'class_learning_session_id' => $regularSlot->id, 'weekday' => 2, 'starts_on' => '2026-10-01',
+        ]);
+
+        $day = '2026-10-20';
+        $makeup = $this->lesson($day, null, [
+            'class_group_id' => $group->id, 'class_learning_session_id' => $makeupSlot->id,
+            'planned_start_at' => $day.' 14:00:00', 'planned_end_at' => $day.' 15:00:00',
+        ], attach: false);
+        $regular = $this->lesson($day, null, [
+            'class_group_id' => $group->id, 'class_learning_session_id' => $regularSlot->id,
+            'planned_start_at' => $day.' 15:30:00', 'planned_end_at' => $day.' 16:30:00',
+        ], attach: false);
+
+        $this->actingAs($this->teacher->user)->post(route('teacher.student-attendance.makeup.add', $makeup), [
+            'student_id' => $this->student->id,
+        ])->assertSessionHas('success', 'Siswa susulan ditambahkan ke pertemuan ini.');
+        foreach ([$makeup, $regular] as $session) {
+            $this->postJson(route('teacher.student-attendance.save', [$session, $this->student]), [
+                'attendance_status' => 'present', 'expected_version' => 0,
+            ])->assertOk()->assertJsonPath('cell.is_attending', true);
+        }
+
+        $this->actingAs($this->parent)->get(route('student.dashboard'))->assertOk()
+            ->assertViewHas('meetingProgress', fn (array $progress) => $progress['recorded_count'] === 2);
+        $october = $this->attendance()->assertOk()->viewData('attendanceMonths')->last();
+        $this->assertSame([$makeup->id, $regular->id], $october['sessions']->pluck('id')->all());
+        $this->assertSame(2, $october['summary']['attended_count']);
     }
 
     public function test_dashboard_meeting_progress_cannot_be_changed_to_another_student_through_query_parameters(): void
