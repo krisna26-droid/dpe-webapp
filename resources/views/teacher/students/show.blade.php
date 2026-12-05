@@ -27,7 +27,7 @@
             <header class="dpe-dashboard-card__head"><div><h2>Perkembangan & rapor bulanan</h2><p>{{ $month->locale('id')->translatedFormat('F Y') }}</p></div></header>
             <div class="dpe-dashboard-card__body">
                 @if($row['report'])
-                    <div class="dpe-teacher-notice"><p>Periode rapor sudah tersedia. Lengkapi perkembangan dan video melalui menu Perkembangan & Pesan.</p><p>Status: <strong>{{ ['draft'=>'Draf','revision'=>'Perlu revisi','submitted'=>'Diajukan','approved'=>'Disetujui'][$row['report']->status] ?? $row['report']->status }}</strong></p></div>
+                    <div class="dpe-teacher-notice"><p>Periode rapor sudah tersedia. Lengkapi perkembangan dan video melalui menu Perkembangan & Pesan.</p><p>Status: <strong>{{ ['draft'=>'Draf','revision'=>'Perlu revisi','submitted'=>'Draf lama','approved'=>'Selesai'][$row['report']->status] ?? $row['report']->status }}</strong></p></div>
                     <div class="dpe-teacher-form-actions"><a class="dpe-dashboard-button dpe-dashboard-button--primary" href="{{ route('teacher.student-progress.edit', $row['report']) }}">Buka perkembangan</a><a class="dpe-dashboard-button dpe-dashboard-button--outline" href="{{ route('teacher.monthly-reports.show', $row['report']) }}">Lihat laporan bulanan</a></div>
                 @else
                     <div class="dpe-teacher-notice"><p>{{ $row['otherOwner'] ? 'Periode ini dikelola Teacher lain. Hubungi Admin jika penetapan pemilik laporan perlu diperiksa.' : 'Admin belum menyiapkan periode rapor bulan ini. Anda tetap dapat melihat siswa dan membuka absensi dari pertemuan yang ditugaskan.' }}</p></div>

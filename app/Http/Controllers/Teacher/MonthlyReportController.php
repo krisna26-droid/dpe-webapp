@@ -15,20 +15,20 @@ class MonthlyReportController extends Controller
     ) {}
 
     /**
-     * Mengajukan laporan bulanan.
+     * Menyelesaikan laporan bulanan.
      */
     public function submit(
         Request $request,
         MonthlyReport $monthlyReport
     ): JsonResponse {
-        $report = $this->workflowService->submit(
+        $report = $this->workflowService->finalize(
             $monthlyReport,
             $request->user(),
             $request->only('expected_snapshot')
         );
 
         return response()->json([
-            'message' => 'Laporan berhasil diajukan.',
+            'message' => 'Laporan bulanan selesai.',
             'data' => $report,
         ]);
     }

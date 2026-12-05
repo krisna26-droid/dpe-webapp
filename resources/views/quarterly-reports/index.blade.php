@@ -2,7 +2,7 @@
 @extends('layouts.dashboard')
 @section('title', 'Rapor Tiga Bulan')
 @section('heading', 'Rapor Tiga Bulan')
-@section('description', 'Susun delapan skill, tinjau rapor final, dan kelola PDF siswa.')
+@section('description', 'Isi rapor siswa dan pantau pengirimannya.')
 @push('head')
 @include('quarterly-reports._head')
 @endpush
@@ -16,13 +16,13 @@
 @foreach($statusLabels as $code => $label)<option value="{{ $code }}" 
 @selected($filters['status'] === $code)>{{ $label }}</option>
 @endforeach</select></div><div class="dpe-dashboard-field"><label for="final-search">Nama siswa</label><input id="final-search" name="q" type="search" maxlength="100" value="{{ $filters['q'] }}" placeholder="Cari nama siswa"></div><div class="dpe-final-filter-actions"><button class="dpe-dashboard-button dpe-dashboard-button--primary" type="submit">Tampilkan</button><a class="dpe-dashboard-button dpe-dashboard-button--outline" href="{{ route($routeBase.'.index') }}">Reset</a></div></div></form></div></article>
-<article class="dpe-dashboard-card"><header class="dpe-dashboard-card__head"><div><h2>Periode rapor siswa</h2><p>Pengajuan dan persetujuan rapor final terpisah dari laporan bulanan.</p></div><span class="dpe-dashboard-badge">{{ $cycles->total() }} periode</span></header>
+<article class="dpe-dashboard-card"><header class="dpe-dashboard-card__head"><div><h2>Periode rapor siswa</h2><p>Lihat rapor dan status pengiriman setiap periode.</p></div><span class="dpe-dashboard-badge">{{ $cycles->total() }} periode</span></header>
 @if($rows->isEmpty())<x-dashboard.empty title="Belum ada periode sesuai filter" message="Admin perlu menyiapkan periode bulanan dan menetapkan Teacher pemilik melalui Perkembangan & Pesan. Kosongkan bulan awal dan pilih Semua status untuk melihat seluruh periode." icon="report" :action-url="route($progressBase.'.index')" action-label="Buka Perkembangan & Pesan" />
 @else<div class="dpe-dashboard-table-wrap"><table class="dpe-dashboard-table dpe-final-list-table"><thead><tr><th>Siswa / Periode</th><th>Teacher / Cabang</th><th>Status</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody>
 @foreach($rows as $row)
 @php($cycle = $row['cycle'])
 @php($report = $row['report'])<tr><td><strong>{{ $cycle->student->full_name }}</strong><small>{{ $cycle->start_month->locale('id')->translatedFormat('F Y') }} – {{ $cycle->end_month->locale('id')->translatedFormat('F Y') }}</small></td><td>{{ $report?->teacher?->user?->full_name ?: 'Belum dipilih' }}<small>{{ $report?->branch?->name ?: 'Mengikuti periode bulanan terakhir' }}</small></td><td>
-<x-dashboard.status :status="$report?->status ?? 'unprepared'" :label="$report ? ($statusLabels[$report->status] ?? 'Periksa status') : 'Belum disiapkan'" />
+<x-dashboard.status :status="$row['delivery']['code'] ?? 'unprepared'" :label="$row['delivery']['label'] ?? 'Belum disiapkan'" />
 @if($report?->status === 'approved')<x-dashboard.approval :user="$report->approvedBy" :at="$report->approved_at" :timezone="$report->branch?->timezone_name" />@endif
 </td><td>
 @if($report)<small>Revisi {{ $report->revision_number }}

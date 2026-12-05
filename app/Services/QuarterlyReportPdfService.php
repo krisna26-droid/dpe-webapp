@@ -23,7 +23,7 @@ class QuarterlyReportPdfService
         $this->access->authorize($actor, $report);
         $snapshot = $report->status === 'approved' ? $report->approved_snapshot : $this->content->snapshot($report);
         if (! is_array($snapshot)) {
-            throw ValidationException::withMessages(['snapshot' => 'Salinan persetujuan belum tersedia.']);
+            throw ValidationException::withMessages(['snapshot' => 'Salinan rapor final belum tersedia.']);
         }
 
         return $this->renderer->render($snapshot, $report->status !== 'approved');
@@ -37,46 +37,7 @@ class QuarterlyReportPdfService
                 $actor = $actor->fresh();
                 abort_unless($actor, 403);
                 $report = $this->workflow->lock($actor, $report, $data);
-                $gate = $this->content->gate($report);
-                if (! $gate['internal_pdf_ready'] || ! is_array($report->approved_snapshot)) {
-                    throw ValidationException::withMessages(['pdf' => 'PDF final memerlukan persetujuan rapor final dan ketiga laporan bulanan. Preview draf tetap tersedia setelah isi lengkap.']);
-                }
-                $snapshot = $report->approved_snapshot;
-                $hash = hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR));
-                $existing = $report->files()->where('approval_revision', $report->revision_number)->where('source_snapshot_hash', $hash)->latest('version_number')->first();
-                if ($existing && ! $regenerate) {
-                    if (! $this->validFile($existing)) {
-                        throw ValidationException::withMessages(['pdf' => 'File PDF hilang atau berubah. Gunakan Buat ulang PDF dengan alasan untuk menyimpan versi baru.']);
-                    }
-
-                    return $existing;
-                }
-                $comment = null;
-                if ($regenerate) {
-                    if (! $existing) {
-                        throw ValidationException::withMessages(['pdf' => 'Belum ada PDF untuk persetujuan ini. Gunakan Buat PDF final.']);
-                    }
-                    $comment = trim(Validator::make($data, ['comment' => ['required', 'string', 'max:255']])->validate()['comment']);
-                    if ($comment === '') {
-                        throw ValidationException::withMessages(['comment' => 'Alasan pembuatan ulang wajib diisi.']);
-                    }
-                }
-                $bytes = $this->renderer->render($snapshot);
-                $id = (string) Str::uuid();
-                $writtenKey = 'report-pdfs/'.$id.'.pdf';
-                if (! Storage::disk('local')->put($writtenKey, $bytes)) {
-                    throw ValidationException::withMessages(['pdf' => 'PDF belum dapat disimpan. Periksa ruang dan izin folder storage, lalu coba kembali.']);
-                }
-                $asset = FileAsset::create(['id' => $id, 'storage_key' => $writtenKey, 'original_name' => 'DPE-Evaluation-'.$report->cycle->start_month->format('Y-m').'.pdf',
-                    'mime_type' => 'application/pdf', 'size_bytes' => strlen($bytes), 'sha256_hex' => hash('sha256', $bytes)]);
-                $file = QuarterlyReportFile::create(['id' => (string) Str::uuid(), 'cycle_id' => $report->cycle_id, 'file_id' => $asset->id,
-                    'quarterly_report_id' => $report->id, 'version_number' => (QuarterlyReportFile::where('cycle_id', $report->cycle_id)->max('version_number') ?? 0) + 1,
-                    'approval_revision' => $report->revision_number, 'generated_by_user_id' => $actor->id, 'generated_at' => now(),
-                    'source_snapshot_hash' => $hash, 'public_snapshot' => $snapshot]);
-                $this->workflow->event($report, $actor, $regenerate ? 'pdf_regenerated' : 'pdf_generated', $report->status, null, $comment,
-                    ['file_id' => $file->id, 'version_number' => $file->version_number, 'approval_revision' => $report->revision_number, 'source_snapshot_hash' => $hash]);
-
-                return $file;
+                return $this->store($actor, $report, $writtenKey, $regenerate, $data);
             });
         } catch (Throwable $error) {
             if ($writtenKey) {
@@ -84,6 +45,51 @@ class QuarterlyReportPdfService
             }
             throw $error;
         }
+    }
+
+    public function store(User $actor, QuarterlyReport $report, ?string &$writtenKey, bool $regenerate = false, array $data = []): QuarterlyReportFile
+    {
+        $this->access->authorize($actor, $report);
+        abort_unless(DB::transactionLevel() > 0 && $actor->role_code === 'teacher', 403);
+        if ($report->status !== 'approved' || ! is_array($report->approved_snapshot)) {
+            throw ValidationException::withMessages(['pdf' => 'Selesaikan rapor sebelum membuat PDF final.']);
+        }
+        $snapshot = $report->approved_snapshot;
+        $hash = hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR));
+        $existing = $report->files()->where('approval_revision', $report->revision_number)->where('source_snapshot_hash', $hash)->latest('version_number')->first();
+        if ($existing && ! $regenerate) {
+            if (! $this->validFile($existing)) {
+                throw ValidationException::withMessages(['pdf' => 'File PDF hilang atau berubah. Gunakan Buat ulang PDF dengan alasan untuk menyimpan versi baru.']);
+            }
+
+            return $existing;
+        }
+        $comment = null;
+        if ($regenerate) {
+            if (! $existing) {
+                throw ValidationException::withMessages(['pdf' => 'Belum ada PDF untuk versi ini. Gunakan Buat PDF final.']);
+            }
+            $comment = trim(Validator::make($data, ['comment' => ['required', 'string', 'max:255']])->validate()['comment']);
+            if ($comment === '') {
+                throw ValidationException::withMessages(['comment' => 'Alasan pembuatan ulang wajib diisi.']);
+            }
+        }
+        $bytes = $this->renderer->render($snapshot);
+        $id = (string) Str::uuid();
+        $writtenKey = 'report-pdfs/'.$id.'.pdf';
+        if (! Storage::disk('local')->put($writtenKey, $bytes)) {
+            throw ValidationException::withMessages(['pdf' => 'PDF belum dapat disimpan. Periksa ruang dan izin folder storage, lalu coba kembali.']);
+        }
+        $asset = FileAsset::create(['id' => $id, 'storage_key' => $writtenKey, 'original_name' => 'DPE-Evaluation-'.$report->cycle->start_month->format('Y-m').'.pdf',
+            'mime_type' => 'application/pdf', 'size_bytes' => strlen($bytes), 'sha256_hex' => hash('sha256', $bytes)]);
+        $file = QuarterlyReportFile::create(['id' => (string) Str::uuid(), 'cycle_id' => $report->cycle_id, 'file_id' => $asset->id,
+            'quarterly_report_id' => $report->id, 'version_number' => (QuarterlyReportFile::where('cycle_id', $report->cycle_id)->max('version_number') ?? 0) + 1,
+            'approval_revision' => $report->revision_number, 'generated_by_user_id' => $actor->id, 'generated_at' => now(),
+            'source_snapshot_hash' => $hash, 'public_snapshot' => $snapshot]);
+        $this->workflow->event($report, $actor, $regenerate ? 'pdf_regenerated' : 'pdf_generated', $report->status, null, $comment,
+            ['file_id' => $file->id, 'version_number' => $file->version_number, 'approval_revision' => $report->revision_number, 'source_snapshot_hash' => $hash]);
+
+        return $file;
     }
 
     public function bytes(User $actor, QuarterlyReport $report, QuarterlyReportFile $file): string

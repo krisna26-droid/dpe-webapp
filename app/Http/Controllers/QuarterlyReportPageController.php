@@ -10,6 +10,7 @@ use App\Services\QuarterlyReportContentService;
 use App\Services\QuarterlyReportPdfService;
 use App\Services\QuarterlyReportWorkflowService;
 use App\Services\ReportTemplateService;
+use App\Services\StudentPortalService;
 use App\Services\ReportSignatureService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -20,7 +21,8 @@ use Illuminate\Validation\Rule;
 class QuarterlyReportPageController extends Controller
 {
     public function __construct(private QuarterlyReportAccessService $access, private QuarterlyReportContentService $content,
-        private QuarterlyReportWorkflowService $workflow, private QuarterlyReportPdfService $pdf, private ReportTemplateService $template) {}
+        private QuarterlyReportWorkflowService $workflow, private QuarterlyReportPdfService $pdf, private ReportTemplateService $template,
+        private StudentPortalService $portal) {}
 
     public function index(Request $request): View
     {
@@ -45,7 +47,8 @@ class QuarterlyReportPageController extends Controller
 
             return ['cycle' => $cycle, 'report' => $report, 'preparation' => $context,
                 'canOpen' => $report && $this->access->reports($request->user())->whereKey($report->id)->exists(),
-                'canPrepare' => ! $report && ! $context['errors'] && $this->access->mayPrepareAtBranch($request->user(), $context['branch_id'])];
+                'delivery' => $report ? $this->portal->deliveryStatus($report) : null,
+                'canPrepare' => $request->user()->role_code !== 'superadmin' && ! $report && ! $context['errors'] && $this->access->mayPrepareAtBranch($request->user(), $context['branch_id'])];
         });
 
         return view('quarterly-reports.index', compact('cycles', 'rows', 'filters') + $this->common($request));
@@ -53,6 +56,7 @@ class QuarterlyReportPageController extends Controller
 
     public function prepare(Request $request, ReportCycle $reportCycle): View|RedirectResponse
     {
+        abort_if($request->user()->role_code === 'superadmin', 403);
         $this->access->authorizeCycle($request->user(), $reportCycle);
         if ($existing = $reportCycle->quarterlyReport) {
             $this->access->authorize($request->user(), $existing);
@@ -71,6 +75,7 @@ class QuarterlyReportPageController extends Controller
 
     public function store(Request $request, ReportCycle $reportCycle): RedirectResponse
     {
+        abort_if($request->user()->role_code === 'superadmin', 403);
         $report = $this->workflow->prepare($request->user(), $reportCycle, $request->only('teacher_id', 'expected_snapshot'));
 
         return redirect()->route($this->base($request).'.edit', $report)->with('success', 'Draf rapor tiga bulan siap. Teacher pemilik dapat mengisi delapan skill dan Note.');
@@ -83,6 +88,7 @@ class QuarterlyReportPageController extends Controller
 
     public function edit(Request $request, QuarterlyReport $quarterlyReport): View|RedirectResponse
     {
+        abort_if($request->user()->role_code === 'superadmin', 403);
         $this->access->authorize($request->user(), $quarterlyReport);
         if (! in_array($quarterlyReport->status, ['draft', 'revision'], true)) {
             return $this->done($request, $quarterlyReport, 'Isi terkunci. Periksa status dan riwayat rapor.');
@@ -94,6 +100,7 @@ class QuarterlyReportPageController extends Controller
 
     public function save(Request $request, QuarterlyReport $quarterlyReport): RedirectResponse
     {
+        abort_if($request->user()->role_code === 'superadmin', 403);
         $report = $this->workflow->save($request->user(), $quarterlyReport, $request->only('expected_snapshot', 'skills', 'parent_note', 'teacher_id'));
 
         return redirect()->route($this->base($request).($request->input('next') === 'review' ? '.show' : '.edit'), $report)->with('success', 'Perubahan draf tersimpan.');
@@ -102,12 +109,11 @@ class QuarterlyReportPageController extends Controller
     public function confirmation(Request $request, QuarterlyReport $quarterlyReport, string $action): View|RedirectResponse
     {
         $this->access->authorize($request->user(), $quarterlyReport);
-        $teacher = $request->user()->role_code === 'teacher';
-        abort_unless(($teacher && in_array($action, ['submit', 'reopen'], true)) || (! $teacher && in_array($action, ['approve', 'revision'], true)) || in_array($action, ['generate', 'regenerate'], true), 403);
+        abort_unless($request->user()->role_code === 'teacher', 403);
         $valid = match ($action) {
-            'submit' => in_array($quarterlyReport->status, ['draft', 'revision'], true),
-            'approve','revision' => $quarterlyReport->status === 'submitted',
-            'reopen','generate','regenerate' => $quarterlyReport->status === 'approved',
+            'finalize' => in_array($quarterlyReport->status, ['draft', 'submitted', 'revision'], true),
+            'reopen' => in_array($quarterlyReport->status, ['approved', 'submitted'], true),
+            'generate', 'regenerate' => $quarterlyReport->status === 'approved',
             default => false,
         };
         if (! $valid) {
@@ -127,25 +133,18 @@ class QuarterlyReportPageController extends Controller
         $skillLabels = $report->status === 'approved' && is_array($display)
             ? QuarterlyReportContentService::snapshotSkillLabels($display) : QuarterlyReportContentService::SKILLS;
 
+        $deliveryState = $this->portal->quarterlyState($report);
+
         return view('quarterly-reports.show', ['report' => $report, 'display' => $display, 'readiness' => $this->content->readiness($report),
-            'gate' => $this->content->gate($report), 'history' => $history, 'files' => $files, 'action' => $action,
+            'gate' => $this->content->gate($report), 'deliveryState' => $deliveryState,
+            'delivery' => $this->portal->deliveryStatus($report, $deliveryState), 'history' => $history, 'files' => $files, 'action' => $action,
             'expectedSnapshot' => $this->content->signature($report), 'skillLabels' => $skillLabels,
             'legacySkillSnapshot' => $report->status === 'approved' && count($skillLabels) < count(QuarterlyReportContentService::SKILLS)] + $this->common($request));
     }
 
-    public function submit(Request $request, QuarterlyReport $quarterlyReport): RedirectResponse
+    public function finalize(Request $request, QuarterlyReport $quarterlyReport): RedirectResponse
     {
-        return $this->transition($request, $quarterlyReport, 'submit');
-    }
-
-    public function approve(Request $request, QuarterlyReport $quarterlyReport): RedirectResponse
-    {
-        return $this->transition($request, $quarterlyReport, 'approve');
-    }
-
-    public function revision(Request $request, QuarterlyReport $quarterlyReport): RedirectResponse
-    {
-        return $this->transition($request, $quarterlyReport, 'revision');
+        return $this->transition($request, $quarterlyReport, 'finalize');
     }
 
     public function reopen(Request $request, QuarterlyReport $quarterlyReport): RedirectResponse
@@ -157,12 +156,14 @@ class QuarterlyReportPageController extends Controller
     {
         $report = $this->workflow->transition($request->user(), $report, $action, $request->only('expected_snapshot', 'comment'));
 
-        return $this->done($request, $report, ['submit' => 'Rapor final diajukan untuk tinjauan Admin.', 'approve' => 'Rapor final disetujui dan salinan isi persetujuan tersimpan.',
-            'revision' => 'Rapor dikembalikan kepada Teacher untuk revisi.', 'reopen' => 'Revisi baru dibuka. PDF lama tetap tersimpan; perubahan perlu diajukan dan disetujui kembali.'][$action]);
+        return $this->done($request, $report, $action === 'finalize'
+            ? 'Rapor tiga bulan selesai.'
+            : 'Revisi baru dibuka. Selesaikan kembali rapor setelah memperbarui isinya.');
     }
 
     public function generate(Request $request, QuarterlyReport $quarterlyReport): RedirectResponse
     {
+        abort_unless($request->user()->role_code === 'teacher', 403);
         $this->pdf->generate($request->user(), $quarterlyReport, $request->only('expected_snapshot'));
 
         return $this->done($request, $quarterlyReport, 'PDF final tersimpan. Buka atau unduh melalui daftar PDF.');
@@ -170,6 +171,7 @@ class QuarterlyReportPageController extends Controller
 
     public function regenerate(Request $request, QuarterlyReport $quarterlyReport): RedirectResponse
     {
+        abort_unless($request->user()->role_code === 'teacher', 403);
         $this->pdf->generate($request->user(), $quarterlyReport, $request->only('expected_snapshot', 'comment'), true);
 
         return $this->done($request, $quarterlyReport, 'Versi PDF baru tersimpan. Versi sebelumnya tetap ada dalam riwayat.');
@@ -206,7 +208,7 @@ class QuarterlyReportPageController extends Controller
     {
         $this->template->save($request->user(), $request->only('expected_snapshot', ...array_keys(ReportTemplateService::FIELDS)));
 
-        return redirect()->route('superadmin.report-template.edit')->with('success', 'Pengaturan template tersimpan. Rapor yang telah disetujui tetap memakai salinan template sebelumnya.');
+        return redirect()->route('superadmin.report-template.edit')->with('success', 'Pengaturan template tersimpan. Rapor yang selesai memakai salinan template saat diselesaikan.');
     }
 
     private function done(Request $request, QuarterlyReport $report, string $message): RedirectResponse

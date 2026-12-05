@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\MonthlyCharge;
 use App\Models\MonthlyReport;
 use App\Models\QuarterlyReport;
 use App\Models\ReportCycle;
@@ -20,9 +19,10 @@ class QuarterlyReportContentService
 
     public const SCORES = ['A', 'B', 'C'];
 
-    public const STATUSES = ['draft' => 'Draf', 'submitted' => 'Diajukan', 'revision' => 'Perlu revisi', 'approved' => 'Disetujui'];
+    public const STATUSES = ['draft' => 'Draf', 'submitted' => 'Draf lama', 'revision' => 'Perlu revisi', 'approved' => 'Selesai'];
 
-    public function __construct(private ReportTemplateService $template, private ReportSignatureService $signatures) {}
+    public function __construct(private ReportTemplateService $template, private ReportSignatureService $signatures,
+        private PortalPaymentService $payments) {}
 
     public static function snapshotSkillLabels(array $snapshot): array
     {
@@ -125,25 +125,20 @@ class QuarterlyReportContentService
         $report->loadMissing('cycle');
         $reasons = [];
         $months = [];
-        foreach ($this->sources($report->cycle) as $source) {
-            $monthlyOk = $source['matches_cycle'] && $source['report']?->status === 'approved';
-            $charges = MonthlyCharge::where('student_id', $report->student_id)->whereYear('charge_month', substr($source['month'], 0, 4))->whereMonth('charge_month', substr($source['month'], 5, 2))->get();
-            $paid = $charges->count() === 1 && $charges->first()->paymentProofs()->where('status', 'approved')->exists();
-            $label = CarbonImmutable::parse($source['month'])->locale('id')->translatedFormat('F Y');
-            if (! $monthlyOk) {
-                $reasons[] = $label.': laporan bulanan belum disetujui.';
-            }
+        foreach ($this->months($report->cycle) as $month) {
+            $paid = $this->payments->paid($report->student_id, substr($month, 0, 7));
+            $label = CarbonImmutable::parse($month)->locale('id')->translatedFormat('F Y');
             if (! $paid) {
-                $reasons[] = $label.': pembayaran belum tervalidasi (oleh Super Admin).';
+                $reasons[] = $label.': pembayaran belum tervalidasi.';
             }
-            $months[] = $source + ['monthly_ok' => $monthlyOk, 'paid' => $paid, 'label' => $label];
+            $months[] = compact('month', 'paid', 'label');
         }
         if ($report->status !== 'approved') {
-            $reasons[] = 'Rapor final belum disetujui.';
+            $reasons[] = 'Rapor tiga bulan belum diselesaikan guru.';
         }
 
         return ['months' => $months, 'reasons' => $reasons, 'ready' => ! $reasons,
-            'internal_pdf_ready' => $report->status === 'approved' && collect($months)->every(fn ($m) => $m['monthly_ok'])];
+            'internal_pdf_ready' => $report->status === 'approved'];
     }
 
     public function signature(QuarterlyReport $report): string

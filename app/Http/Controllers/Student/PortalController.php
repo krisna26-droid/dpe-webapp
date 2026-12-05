@@ -141,18 +141,31 @@ class PortalController extends Controller
             return view('student.portal.locked', ['period' => $period, 'reasons' => $state['reasons'], 'months' => $state['months']]);
         }
         $file = $state['file'];
-        $public = $file->public_snapshot;
+        $public = $state['snapshot'];
 
         return view('student.portal.quarterly', compact('quarterlyReport', 'period', 'file', 'public'));
+    }
+
+    public function currentPdf(Request $request, QuarterlyReport $quarterlyReport)
+    {
+        $bytes = $this->portal->currentQuarterlyPdf($request->user(), $quarterlyReport);
+
+        return $this->reportPdfResponse($request, $quarterlyReport, $bytes);
     }
 
     public function pdf(Request $request, QuarterlyReport $quarterlyReport, QuarterlyReportFile $quarterlyReportFile)
     {
         $bytes = $this->portal->pdf($request->user(), $quarterlyReport, $quarterlyReportFile);
+
+        return $this->reportPdfResponse($request, $quarterlyReport, $bytes);
+    }
+
+    private function reportPdfResponse(Request $request, QuarterlyReport $report, string $bytes)
+    {
         $disposition = $request->boolean('download') ? 'attachment' : 'inline';
 
         return response($bytes)->header('Content-Type', 'application/pdf')
-            ->header('Content-Disposition', $disposition.'; filename="DPE-Rapor-'.$quarterlyReport->cycle->start_month->format('Y-m').'.pdf"');
+            ->header('Content-Disposition', $disposition.'; filename="DPE-Rapor-'.$report->cycle->start_month->format('Y-m').'.pdf"');
     }
 
     public function payments(Request $request)

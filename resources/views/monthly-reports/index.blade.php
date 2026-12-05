@@ -1,7 +1,7 @@
 @extends('layouts.dashboard')
-@section('title', $teacher ? 'Laporan Bulanan' : 'Tinjau Laporan Bulanan')
-@section('heading', $teacher ? 'Laporan Bulanan' : 'Tinjau Laporan Bulanan')
-@section('description', 'Pengajuan, revisi, dan persetujuan laporan siswa per bulan kalender.')
+@section('title', $teacher ? 'Laporan Bulanan' : 'Pantau Laporan Bulanan')
+@section('heading', $teacher ? 'Laporan Bulanan' : 'Pantau Laporan Bulanan')
+@section('description', 'Isi laporan siswa dan status pengirimannya per bulan kalender.')
 @push('head')
     <link rel="stylesheet" href="{{ asset('assets/dpe/student-progress.css') }}?v={{ filemtime(public_path('assets/dpe/student-progress.css')) }}">
     <link rel="stylesheet" href="{{ asset('assets/dpe/monthly-reports.css') }}?v={{ filemtime(public_path('assets/dpe/monthly-reports.css')) }}">
@@ -10,13 +10,13 @@
     <section class="dpe-dashboard-page-header">
         <div class="dpe-dashboard-page-header__copy">
             <p class="dpe-dashboard-kicker">Laporan / Bulanan</p>
-            <h2>{{ $teacher ? 'Periksa dan ajukan laporan siswa.' : 'Periksa laporan yang diajukan Teacher.' }}</h2>
-            <p>{{ $teacher ? 'Lengkapi perkembangan dan pesan, periksa laporan, lalu ajukan kepada Admin.' : 'Tinjau delapan kategori, video, serta pesan sebelum menyetujui atau meminta revisi.' }}</p>
+            <h2>{{ $teacher ? 'Lengkapi dan selesaikan laporan siswa.' : 'Pantau laporan siswa.' }}</h2>
+            <p>{{ $teacher ? 'Lengkapi perkembangan dan pesan, periksa laporan, lalu selesaikan.' : 'Lihat isi, pembayaran, dan status pengiriman laporan.' }}</p>
         </div>
         <a class="dpe-dashboard-button dpe-dashboard-button--outline" href="{{ route($progressBase.'.index', array_filter(['month' => $filters['month']])) }}"><x-dashboard.icon name="back" />Perkembangan &amp; Pesan</a>
     </section>
     <article class="dpe-dashboard-card dpe-progress-spaced">
-        <header class="dpe-dashboard-card__head"><div><h2>Filter laporan</h2><p>{{ $teacher ? 'Daftar memuat laporan yang menetapkan Anda sebagai pemilik.' : 'Antrean awal menampilkan laporan Diajukan dari cabang yang dapat Anda tinjau.' }}</p></div></header>
+        <header class="dpe-dashboard-card__head"><div><h2>Filter laporan</h2><p>{{ $teacher ? 'Daftar memuat laporan yang menetapkan Anda sebagai pemilik.' : 'Daftar mencakup laporan dari cabang yang dapat Anda akses.' }}</p></div></header>
         <div class="dpe-dashboard-card__body">
             <form method="GET" action="{{ route($routeBase.'.index') }}" class="dpe-dashboard-form">
                 <div class="dpe-monthly-filter-grid">
@@ -30,9 +30,9 @@
         </div>
     </article>
     <article class="dpe-dashboard-card">
-        <header class="dpe-dashboard-card__head"><div><h2>{{ $teacher ? 'Laporan siswa Anda' : 'Laporan dalam cakupan Anda' }}</h2><p>Rapor tiga bulan memiliki pengajuan dan persetujuan tersendiri. <a href="{{ route(str_replace('monthly-reports', 'quarterly-reports', $routeBase).'.index') }}">Buka Rapor Tiga Bulan</a></p></div><span class="dpe-dashboard-badge">{{ $reports->total() }} laporan</span></header>
+        <header class="dpe-dashboard-card__head"><div><h2>{{ $teacher ? 'Laporan siswa Anda' : 'Laporan dalam cakupan Anda' }}</h2><p>Periksa juga status rapor tiga bulan. <a href="{{ route(str_replace('monthly-reports', 'quarterly-reports', $routeBase).'.index') }}">Buka Rapor Tiga Bulan</a></p></div><span class="dpe-dashboard-badge">{{ $reports->total() }} laporan</span></header>
         @if ($rows->isEmpty())
-            <x-dashboard.empty title="Belum ada laporan untuk filter ini" :message="$teacher ? 'Buka Perkembangan & Pesan untuk melihat siswa yang ditugaskan. Periode bulan berjalan disiapkan otomatis jika penugasan Teacher sudah lengkap. Periksa juga bulan/status yang dipilih.' : 'Belum ada laporan sesuai filter. Pilih Semua status untuk melihat draf dan hasil tinjauan, atau siapkan periode melalui Perkembangan & Pesan.'" icon="report" :action-url="route($progressBase.'.index', array_filter(['month' => $filters['month']]))" action-label="Buka Perkembangan & Pesan" />
+            <x-dashboard.empty title="Belum ada laporan untuk filter ini" :message="$teacher ? 'Buka Perkembangan & Pesan untuk melihat siswa yang ditugaskan. Periode bulan berjalan disiapkan otomatis jika penugasan Teacher sudah lengkap. Periksa juga bulan/status yang dipilih.' : 'Belum ada laporan sesuai filter. Pilih Semua status untuk melihat seluruh laporan, atau siapkan periode melalui Perkembangan & Pesan.'" icon="report" :action-url="route($progressBase.'.index', array_filter(['month' => $filters['month']]))" action-label="Buka Perkembangan & Pesan" />
         @else
             <div class="dpe-dashboard-table-wrap"><table class="dpe-dashboard-table dpe-monthly-list-table">
                 <thead><tr><th>Siswa / Bulan</th><th>Cabang / Teacher</th><th>Kelengkapan</th><th>Status</th><th>Tenggat</th><th>Aksi</th></tr></thead>
@@ -41,9 +41,9 @@
                     <tr>
                         <td><strong>{{ $report->student?->full_name ?: 'Siswa tidak tersedia' }}</strong><small>{{ $report->report_month->locale('id')->translatedFormat('F Y') }}</small></td>
                         <td>{{ $report->branch?->name ?: '—' }}<small>{{ $report->teacher?->user?->full_name ?: 'Teacher tidak tersedia' }}</small></td>
-                        <td>@if ($row['readiness'])<strong>{{ $row['readiness']['completed'] }} / 8 kategori</strong><small>{{ $row['readiness']['videoCount'] }}{{ $row['readiness']['targetReady'] ? ' / '.$report->video_target.' video' : ' video; target perlu diperiksa Super Admin' }}</small><span class="dpe-dashboard-badge {{ $row['readiness']['ready'] ? 'dpe-dashboard-badge--success' : 'dpe-dashboard-badge--warning' }}">{{ $row['readiness']['ready'] ? 'Isi lengkap' : 'Perlu dilengkapi' }}</span>@else<small>{{ $report->approved_snapshot ? 'Salinan persetujuan tersimpan' : 'Periksa persetujuan lama' }}</small>@endif</td>
+                        <td>@if ($row['readiness'])<strong>{{ $row['readiness']['completed'] }} / 8 kategori</strong><small>{{ $row['readiness']['videoCount'] }}{{ $row['readiness']['targetReady'] ? ' / '.$report->video_target.' video' : ' video; target perlu diperiksa Super Admin' }}</small><span class="dpe-dashboard-badge {{ $row['readiness']['ready'] ? 'dpe-dashboard-badge--success' : 'dpe-dashboard-badge--warning' }}">{{ $row['readiness']['ready'] ? 'Isi lengkap' : 'Perlu dilengkapi' }}</span>@else<small>{{ $report->approved_snapshot ? 'Salinan final tersimpan' : 'Periksa salinan final' }}</small>@endif</td>
                         <td>
-                            <x-dashboard.status :status="$report->status" :label="$statusLabels[$report->status] ?? 'Status perlu diperiksa'" />
+                            <x-dashboard.status :status="$row['delivery']['code']" :label="$row['delivery']['label']" />
                             @if ($report->status === 'approved')
                                 <x-dashboard.approval :user="$report->approvedBy" :at="$report->approved_at" :timezone="$report->branch?->timezone_name" />
                             @endif

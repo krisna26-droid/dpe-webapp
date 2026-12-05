@@ -1,7 +1,6 @@
 <?php
 
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
-use App\Http\Controllers\Admin\MonthlyReportController as AdminMonthlyReportController;
 use App\Http\Controllers\Admin\ReportCycleController;
 use App\Http\Controllers\Admin\StudentController;
 use App\Http\Controllers\Admin\TeacherAttendanceController as AdminTeacherAttendanceController;
@@ -665,14 +664,12 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
                     Route::post('/{monthlyReport}/whatsapp/{share}/confirm', [$wa, 'confirm'])->whereUuid('share')->middleware('throttle:20,1')->name('whatsapp.confirm');
                 });
                 Route::get('/{monthlyReport}/confirm/{action}', [MonthlyReportPageController::class, 'confirmation'])
-                    ->where('action', 'submit|approve|revision|reopen')->name('confirm');
+                    ->where('action', 'finalize|reopen')->name('confirm');
                 Route::get('/{monthlyReport}', [MonthlyReportPageController::class, 'show'])->name('show');
                 if ($role === 'teacher') {
-                    Route::post('/{monthlyReport}/submit', [MonthlyReportPageController::class, 'submit'])->name('submit');
+                    Route::post('/{monthlyReport}/finalize', [MonthlyReportPageController::class, 'finalize'])->name('finalize');
+                    Route::post('/{monthlyReport}/submit', [MonthlyReportPageController::class, 'finalize'])->name('submit');
                     Route::post('/{monthlyReport}/reopen', [MonthlyReportPageController::class, 'reopen'])->name('reopen');
-                } else {
-                    Route::post('/{monthlyReport}/approve', [MonthlyReportPageController::class, 'approve'])->name('approve');
-                    Route::post('/{monthlyReport}/revision', [MonthlyReportPageController::class, 'revision'])->name('revision');
                 }
             });
     }
@@ -695,14 +692,17 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
                 });
                 Route::get('/{quarterlyReport}/edit', [QuarterlyReportPageController::class, 'edit'])->name('edit');
                 Route::put('/{quarterlyReport}', [QuarterlyReportPageController::class, 'save'])->name('save');
-                Route::get('/{quarterlyReport}/confirm/{action}', [QuarterlyReportPageController::class, 'confirmation'])->where('action', 'submit|approve|revision|reopen|generate|regenerate')->name('confirm');
+                Route::get('/{quarterlyReport}/confirm/{action}', [QuarterlyReportPageController::class, 'confirmation'])->where('action', 'finalize|reopen|generate|regenerate')->name('confirm');
                 Route::get('/{quarterlyReport}/preview', [QuarterlyReportPageController::class, 'preview'])->name('preview');
                 Route::get('/{quarterlyReport}/files/{quarterlyReportFile}', [QuarterlyReportPageController::class, 'download'])->name('download');
                 Route::post('/{quarterlyReport}/generate', [QuarterlyReportPageController::class, 'generate'])->name('generate');
                 Route::post('/{quarterlyReport}/regenerate', [QuarterlyReportPageController::class, 'regenerate'])->name('regenerate');
                 Route::get('/{quarterlyReport}', [QuarterlyReportPageController::class, 'show'])->name('show');
-                foreach ($role === 'teacher' ? ['submit', 'reopen'] : ['approve', 'revision'] as $action) {
-                    Route::post('/{quarterlyReport}/'.$action, [QuarterlyReportPageController::class, $action])->name($action);
+                if ($role === 'teacher') {
+                    Route::post('/{quarterlyReport}/submit', [QuarterlyReportPageController::class, 'finalize'])->name('submit');
+                    foreach (['finalize', 'reopen'] as $action) {
+                        Route::post('/{quarterlyReport}/'.$action, [QuarterlyReportPageController::class, $action])->name($action);
+                    }
                 }
             });
     }
@@ -712,22 +712,6 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/', [\App\Http\Controllers\ReportSignatureController::class, 'managerImage'])->name('image');
         Route::post('/', [\App\Http\Controllers\ReportSignatureController::class, 'managerStore'])->middleware('throttle:10,1,report-signature')->name('store');
     });
-
-    Route::prefix('admin/reports')
-        ->name('admin.reports.')
-        ->middleware('role:admin,superadmin')
-        ->group(function () {
-
-            Route::post('/{monthlyReport}/approve', [
-                AdminMonthlyReportController::class,
-                'approve',
-            ])->name('approve');
-
-            Route::post('/{monthlyReport}/revision', [
-                AdminMonthlyReportController::class,
-                'requestRevision',
-            ])->name('revision');
-        });
 
     /*
     |--------------------------------------------------------------------------
@@ -842,6 +826,7 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
             Route::get('/reports', [StudentPortalController::class, 'reports'])->name('reports.index');
             Route::get('/reports/monthly/{monthlyReport}', [StudentPortalController::class, 'monthly'])->name('reports.monthly');
             Route::get('/reports/quarterly/{quarterlyReport}', [StudentPortalController::class, 'quarterly'])->name('reports.quarterly');
+            Route::get('/reports/quarterly/{quarterlyReport}/pdf', [StudentPortalController::class, 'currentPdf'])->name('reports.current-pdf');
             Route::get('/reports/quarterly/{quarterlyReport}/files/{quarterlyReportFile}', [StudentPortalController::class, 'pdf'])->name('reports.pdf');
             Route::get('/payments', [StudentPortalController::class, 'payments'])->name('payments.index');
             Route::get('/payments/{monthlyCharge}', [StudentPortalController::class, 'payment'])->name('payments.show');

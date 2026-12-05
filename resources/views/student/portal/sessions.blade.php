@@ -46,7 +46,7 @@
                         @include('student.portal._videos', ['videos' => $row['public']['videos']])
                     </div>
                 @empty
-                    <p>Laporan bulanan belum terbuka. Periksa persetujuan dan pembayaran pada menu Rapor Siswa.</p>
+                    <p>Laporan bulanan belum terbuka. Periksa status rapor dan pembayaran pada menu Rapor Siswa.</p>
                     <a class="dpe-dashboard-button dpe-dashboard-button--outline" href="{{ route('student.reports.index') }}">Periksa Rapor Siswa</a>
                 @endforelse
             </div>

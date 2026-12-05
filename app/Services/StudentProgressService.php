@@ -220,7 +220,7 @@ class StudentProgressService
             return 'Periode ini berada sebelum siswa mulai les. Data lama dipertahankan untuk pemeriksaan petugas.';
         }
         if (! in_array($report->status, ['draft', 'revision'], true)) {
-            return 'Isi periode ini dikunci karena sudah diajukan, disetujui, atau memiliki status yang perlu diperiksa.';
+            return 'Isi periode terkunci. Guru pemilik dapat membukanya untuk revisi dari halaman laporan.';
         }
         if ($report->report_month->toDateString() > $this->today($report)) {
             return 'Periode ini belum berlangsung. Isian pembelajaran dapat dilengkapi setelah bulan dimulai.';

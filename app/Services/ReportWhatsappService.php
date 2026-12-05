@@ -7,10 +7,12 @@ use App\Models\QuarterlyReport;
 use App\Models\ReportWhatsappShare;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class ReportWhatsappService
 {
@@ -20,7 +22,7 @@ class ReportWhatsappService
     public const STATUSES = ['prepared' => 'Pesan disiapkan', 'opened' => 'Permintaan buka WhatsApp dicatat',
         'confirmed' => 'Dikonfirmasi terkirim oleh petugas'];
 
-    public function __construct(private QuarterlyReportAccessService $access, private QuarterlyReportContentService $content,
+    public function __construct(private QuarterlyReportAccessService $access,
         private StudentPortalService $portal, private QuarterlyReportPdfService $pdf) {}
 
     public function actor(User $actor, QuarterlyReport $report, bool $write = false): User
@@ -29,7 +31,7 @@ class ReportWhatsappService
         abort_unless($actor && $actor->is_active, 403);
         $this->access->authorize($actor, $report);
         if ($write) {
-            abort_unless(in_array($actor->role_code, ['teacher', 'superadmin'], true), 403);
+            abort_unless($actor->role_code === 'teacher', 403);
         }
 
         return $actor;
@@ -78,18 +80,6 @@ class ReportWhatsappService
         if (! $report->student?->portalUser?->is_active || $report->student?->portalUser?->role_code !== 'student') {
             $reasons[] = 'Akun portal anak harus aktif agar penerima dapat membuka rapor.';
         }
-        $sources = $this->content->sources($report->cycle);
-        foreach ($sources as $source) {
-            $monthly = $source['report'];
-            if ($monthly && ! $this->portal->monthlyState($monthly)['ready']) {
-                $reasons[] = 'Salinan persetujuan atau pembayaran laporan bulanan perlu diperiksa Admin.';
-            }
-            $saved = collect($report->approved_snapshot['monthly_sources'] ?? [])->firstWhere('month', $source['month']);
-            $hash = $monthly?->approved_snapshot ? hash('sha256', json_encode($monthly->approved_snapshot, JSON_THROW_ON_ERROR)) : null;
-            if (! $monthly || ! $saved || ($saved['report_id'] ?? null) !== $monthly->id || ! $hash || ($saved['approval_hash'] ?? null) !== $hash) {
-                $reasons[] = 'Sumber bulanan berubah atau salinan final belum sesuai. Tinjau ulang rapor final.';
-            }
-        }
         $url = route('student.reports.quarterly', $report);
         $file = $state['file'];
         $contact = ['recipient_name' => $recipient?->full_name, 'relationship' => $recipient?->relationship_name,
@@ -104,8 +94,7 @@ class ReportWhatsappService
         $signature = hash_hmac('sha256', json_encode([$actor->only(['id', 'is_active', 'role_code']), $report->getAttributes(),
             $report->cycle->getAttributes(), $report->student->only(['portal_user_id']), $report->student->portalUser?->only(['id', 'role_code', 'is_active']),
             $report->teacher?->getAttributes(), $report->teacher?->user?->only(['id', 'full_name', 'role_code', 'is_active']),
-            $contacts->map->getAttributes()->all(), $contact, $file?->getAttributes(), $payments, $url,
-            collect($sources)->map(fn ($s) => $s['report']?->getAttributes())->all()], JSON_THROW_ON_ERROR), config('app.key'));
+            $contacts->map->getAttributes()->all(), $contact, $file?->getAttributes(), $payments, $url], JSON_THROW_ON_ERROR), config('app.key'));
 
         return compact('report', 'recipient', 'phone', 'file', 'url', 'contact', 'signature')
             + ['ready' => ! $reasons, 'reasons' => array_values(array_unique($reasons))];
@@ -145,32 +134,49 @@ class ReportWhatsappService
             'salutation' => ['required', Rule::in(array_keys(self::SALUTATIONS))], 'request_key' => ['required', 'uuid'],
             'expected_snapshot' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/']])->validate();
 
-        return DB::transaction(function () use ($actor, $report, $input) {
-            $report = QuarterlyReport::whereKey($report->id)->lockForUpdate()->firstOrFail();
-            $actor = $this->actor($actor, $report, true);
-            $existing = ReportWhatsappShare::where('request_key', $input['request_key'])->first();
-            if ($existing) {
-                abort_unless($existing->report_id === $report->id && $existing->actor_user_id === $actor->id, 403);
-                if (! hash_equals($existing->preview_signature, $input['expected_snapshot'])) {
+        $writtenKey = null;
+        try {
+            return DB::transaction(function () use ($actor, $report, $input, &$writtenKey) {
+                $report = QuarterlyReport::whereKey($report->id)->lockForUpdate()->firstOrFail();
+                $actor = $this->actor($actor, $report, true);
+                $existing = ReportWhatsappShare::where('request_key', $input['request_key'])->first();
+                if ($existing) {
+                    abort_unless($existing->report_id === $report->id && $existing->actor_user_id === $actor->id, 403);
+                    if (! hash_equals($existing->preview_signature, $input['expected_snapshot'])) {
+                        $this->stale();
+                    }
+                    return $existing;
+                }
+                $this->lockInputs($report);
+                $context = $this->context($actor, $report);
+                $this->assertReady($context);
+                $options = $this->options($input);
+                $message = $this->message($context, $input['method'], $input['salutation']);
+                if (! hash_equals($this->previewSignature($context, $options, $input['request_key'], $message), $input['expected_snapshot'])) {
                     $this->stale();
                 }
-                return $existing;
-            }
-            $this->lockInputs($report);
-            $context = $this->context($actor, $report);
-            $this->assertReady($context);
-            $options = $this->options($input);
-            $message = $this->message($context, $input['method'], $input['salutation']);
-            if (! hash_equals($this->previewSignature($context, $options, $input['request_key'], $message), $input['expected_snapshot'])) {
-                $this->stale();
-            }
 
-            return ReportWhatsappShare::create(['id' => (string) Str::uuid(), 'report_id' => $report->id, 'file_id' => $context['file']->id,
-                'teacher_id' => $report->teacher_id, 'actor_user_id' => $actor->id, 'guardian_id' => $context['recipient']->id,
-                'request_key' => $input['request_key'], 'method' => $input['method'], 'salutation' => $input['salutation'], 'status' => 'prepared',
-                'source_signature' => $context['signature'], 'preview_signature' => $input['expected_snapshot'], 'contact_snapshot' => $context['contact'],
-                'portal_url' => $context['url'], 'message' => $message, 'prepared_at' => now()]);
-        }, 3);
+                if (! $context['file']) {
+                    $this->pdf->store($actor, $report, $writtenKey);
+                    $context = $this->context($actor, $report);
+                    $this->assertReady($context);
+                }
+                if (! $context['file']) {
+                    throw ValidationException::withMessages(['pdf' => 'PDF rapor belum tersedia. Coba siapkan pesan kembali.']);
+                }
+
+                return ReportWhatsappShare::create(['id' => (string) Str::uuid(), 'report_id' => $report->id, 'file_id' => $context['file']->id,
+                    'teacher_id' => $report->teacher_id, 'actor_user_id' => $actor->id, 'guardian_id' => $context['recipient']->id,
+                    'request_key' => $input['request_key'], 'method' => $input['method'], 'salutation' => $input['salutation'], 'status' => 'prepared',
+                    'source_signature' => $context['signature'], 'preview_signature' => $input['expected_snapshot'], 'contact_snapshot' => $context['contact'],
+                    'portal_url' => $context['url'], 'message' => $message, 'prepared_at' => now()]);
+            });
+        } catch (Throwable $error) {
+            if ($writtenKey) {
+                Storage::disk('local')->delete($writtenKey);
+            }
+            throw $error;
+        }
     }
 
     public function operation(User $actor, QuarterlyReport $report, ReportWhatsappShare $share, string $action): string|ReportWhatsappShare
@@ -183,7 +189,7 @@ class ReportWhatsappService
             $this->lockInputs($report);
             $context = $this->context($actor, $report);
             $this->assertReady($context);
-            if (! hash_equals($share->source_signature, $context['signature']) || $share->file_id !== $context['file']->id) {
+            if (! hash_equals($share->source_signature, $context['signature']) || $share->file_id !== $context['file']?->id) {
                 $this->stale();
             }
             if ($action !== 'confirm' && $share->prepared_at->lt(now()->subMinutes(30))) {
@@ -225,8 +231,6 @@ class ReportWhatsappService
         $report->loadMissing('cycle');
         $start = $report->cycle->start_month->toDateString();
         $end = $report->cycle->end_month->copy()->endOfMonth()->toDateString();
-        \App\Models\MonthlyReport::where('student_id', $report->student_id)->whereBetween('report_month', [$start, $end])
-            ->orderBy('id')->lockForUpdate()->get();
         $charges = \App\Models\MonthlyCharge::where('student_id', $report->student_id)->whereBetween('charge_month', [$start, $end])
             ->orderBy('id')->lockForUpdate()->get();
         \App\Models\PaymentProof::whereIn('charge_id', $charges->pluck('id'))->orderBy('id')->lockForUpdate()->get();

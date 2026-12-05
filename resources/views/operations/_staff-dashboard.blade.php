@@ -11,7 +11,7 @@
         <x-dashboard.metric-card label="Periode laporan bulan ini" :value="$monitoring['summary']['total']" meta="Periode yang sudah disiapkan" icon="report" tone="green" />
     @endif
     <x-dashboard.metric-card label="Sesi hari ini" :value="$todaySessions->count()" :meta="today()->format('d/m/Y')" icon="calendar" tone="orange" />
-    <x-dashboard.metric-card label="Laporan diajukan bulan ini" :value="$monitoring['summary']['submitted']" meta="Menunggu tinjauan Admin" icon="report" tone="purple" />
+    <x-dashboard.metric-card label="Laporan bulanan belum selesai" :value="$monitoring['summary']['pending']" meta="Perlu diselesaikan guru" icon="report" tone="purple" />
 </section>
 @if ($actor->role_code === 'superadmin' && ($showDashboardOverview ?? false))
     @include('superadmin._dashboard-overview', ['overview' => $dashboardOverview])

@@ -21,7 +21,7 @@ class MonthlyReportPdfService
         $data = $this->portal->monthlyPublic($report);
         $public = $data['content'];
         if (($report->approved_snapshot['teacher_id'] ?? null) !== $report->teacher_id) {
-            throw ValidationException::withMessages(['pdf' => 'Identitas Teacher pada persetujuan bulanan perlu diperiksa Admin.']);
+            throw ValidationException::withMessages(['pdf' => 'Identitas guru pada salinan laporan bulanan perlu diperiksa Admin.']);
         }
         $skills = [];
         $approvedSkills = collect($report->approved_snapshot['public_content']['skills'] ?? [])->keyBy('code');

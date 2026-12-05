@@ -91,10 +91,15 @@ class OperationsMonitoringService
         }
         $rows = $monthly->with(['student', 'branch', 'teacher.user'])->orderBy('due_on')->orderBy('id')->get()
             ->map(fn ($report) => ['report' => $report, 'path' => $this->access->reportPath($actor, $report), 'video' => $this->videoState($report),
-                'deadline' => $this->deadline($report), 'paid' => $this->payments->paid($report->student_id, $filters['month'])]);
+                'delivery' => $this->portal->deliveryStatus($report), 'deadline' => $this->deadline($report), 'paid' => $this->payments->paid($report->student_id, $filters['month'])]);
         $finalRows = $includeFinal ? $quarterly->with(['student', 'branch', 'teacher.user', 'cycle'])->orderBy('id')->get()
-            ->map(fn ($report) => ['report' => $report, 'path' => $this->access->reportPath($actor, $report), 'portal' => $this->portal->quarterlyState($report),
-                'deadline' => $this->dueState($report->cycle?->share_due_on?->toDateString(), $report->status === 'approved', $report->branch?->timezone_name)]) : collect();
+            ->map(function ($report) use ($actor) {
+                $portal = $this->portal->quarterlyState($report);
+
+                return ['report' => $report, 'path' => $this->access->reportPath($actor, $report), 'portal' => $portal,
+                    'delivery' => $this->portal->deliveryStatus($report, $portal),
+                    'deadline' => $this->dueState($report->cycle?->share_due_on?->toDateString(), $report->status === 'approved', $report->branch?->timezone_name)];
+            }) : collect();
         $summary = $this->summary($rows);
         $teacherSummary = $rows->groupBy('report.teacher_id')->map(fn ($items) => ['teacher' => $items->first()['report']->teacher,
             'summary' => $this->summary($items)])->sortBy('teacher.user.full_name')->values();

@@ -3,7 +3,7 @@
 @php
     $approverName = trim((string) $user?->full_name);
     if ($approverName === '') $approverName = trim((string) $user?->username);
-    $approverRole = ['admin' => 'Admin Cabang', 'superadmin' => 'Super Admin'][$user?->role_code] ?? null;
+    $approverRole = ['admin' => 'Admin Cabang', 'superadmin' => 'Super Admin', 'teacher' => 'Guru'][$user?->role_code] ?? null;
     $approvalZone = is_string($timezone) && in_array($timezone, timezone_identifiers_list(), true)
         ? $timezone : config('app.timezone', 'Asia/Makassar');
     $approvalTime = $at?->copy()->timezone($approvalZone)->locale('id');
@@ -16,7 +16,7 @@
 @endonce
 
 <div {{ $attributes->class('dpe-approval-meta') }}>
-    <span>Disetujui oleh {{ $approverName !== '' ? $approverName : 'Nama belum tersedia' }}@if ($approverRole) <span>({{ $approverRole }})</span>@endif</span>
+    <span>{{ $user?->role_code === 'teacher' ? 'Diselesaikan oleh' : 'Disetujui oleh' }} {{ $approverName !== '' ? $approverName : 'Nama belum tersedia' }}@if ($approverRole) <span>({{ $approverRole }})</span>@endif</span>
     @if ($approvalTime)
         <time datetime="{{ $approvalTime->toIso8601String() }}">{{ $approvalTime->translatedFormat('d F Y, H:i') }} {{ $approvalTime->format('T') }}</time>
     @else

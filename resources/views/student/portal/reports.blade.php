@@ -11,7 +11,7 @@
         <a class="dpe-dashboard-button dpe-dashboard-button--soft" href="{{ route('student.payments.index') }}">Lihat Pembayaran</a>
     </div>
     <article id="laporan-bulanan" class="dpe-dashboard-card dpe-portal-spaced">
-        <header class="dpe-dashboard-card__head"><div><h2>Laporan bulanan</h2><p>Persetujuan laporan dan pembayaran diperiksa untuk bulan yang sama.</p></div></header>
+        <header class="dpe-dashboard-card__head"><div><h2>Laporan bulanan</h2><p>Rapor tersedia setelah selesai dan pembayaran bulan terkait tervalidasi.</p></div></header>
         @if ($monthlyRows->isEmpty())
             <x-dashboard.empty title="Belum ada laporan bulanan" message="Admin belum menyiapkan periode bulanan untuk siswa ini." icon="report" />
         @else
@@ -24,7 +24,7 @@
         @endif
     </article>
     <article id="rapor-final" class="dpe-dashboard-card">
-        <header class="dpe-dashboard-card__head"><div><h2>PDF rapor tiga bulan</h2><p>Memerlukan tiga laporan dan pembayaran yang disetujui serta persetujuan final.</p></div></header>
+        <header class="dpe-dashboard-card__head"><div><h2>PDF rapor tiga bulan</h2><p>Rapor tersedia setelah selesai dan pembayaran ketiga bulan tervalidasi.</p></div></header>
         @if ($quarterlyRows->isEmpty())
             <x-dashboard.empty title="Belum ada periode rapor" message="Periode mengikuti tiga bulan kalender sejak siswa bergabung." icon="report" />
         @else

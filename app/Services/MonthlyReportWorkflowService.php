@@ -18,6 +18,33 @@ class MonthlyReportWorkflowService
 {
     public function __construct(private MonthlyReportContentService $content) {}
 
+    public function finalize(MonthlyReport $report, User $actor, array $formData): MonthlyReport
+    {
+        return DB::transaction(function () use ($report, $actor, $formData) {
+            $report = $this->lockReport($report);
+            $actor = $actor->fresh() ?? throw new AuthorizationException('Akun petugas tidak tersedia.');
+            $this->authorizeTeacherOwner($report, $actor);
+
+            if (! in_array($report->status, ['draft', 'submitted', 'revision'], true)) {
+                throw ValidationException::withMessages(['status' => 'Laporan sudah selesai. Mulai revisi jika isinya perlu diubah.']);
+            }
+
+            $this->content->assertSnapshot($report, $formData);
+            $this->content->assertReady($report);
+            $previousStatus = $report->status;
+
+            // Use the existing final snapshot fields so stored PDFs and earlier approvals remain readable.
+            $report->approved_snapshot = $this->content->approvalSnapshot($report);
+            $report->status = 'approved';
+            $report->approved_at = now();
+            $report->approved_by_user_id = $actor->id;
+            $report->save();
+            $this->recordStatusChange($report, $actor, $previousStatus, 'approved');
+
+            return $report->fresh();
+        });
+    }
+
     /**
      * Guru pemilik mengajukan laporan.
      */
@@ -170,8 +197,9 @@ class MonthlyReportWorkflowService
             $actor = $actor->fresh() ?? throw new AuthorizationException('Akun petugas tidak tersedia.');
             $this->authorizeTeacherOwner($report, $actor);
 
-            if ($report->status !== 'approved') {
-                throw ValidationException::withMessages(['status' => 'Revisi baru hanya dapat dimulai dari laporan Disetujui.']);
+            $previousStatus = $report->status;
+            if (! in_array($previousStatus, ['approved', 'submitted'], true)) {
+                throw ValidationException::withMessages(['status' => 'Laporan ini sudah dapat diedit.']);
             }
 
             $this->content->assertSnapshot($report, $formData);
@@ -192,7 +220,7 @@ class MonthlyReportWorkflowService
             $report->approved_snapshot = null;
             $report->save();
 
-            $this->recordStatusChange($report, $actor, 'approved', 'draft', $comment);
+            $this->recordStatusChange($report, $actor, $previousStatus, 'draft', $comment);
             MonthlyProgressAudit::create(['report_id' => $report->id, 'actor_user_id' => $actor->id,
                 'event_type' => 'report_reopened', 'before_snapshot' => $before,
                 'after_snapshot' => $progress->snapshot($report) + ['approval' => $report->only($fields), 'reopen_reason' => $comment],
@@ -222,7 +250,7 @@ class MonthlyReportWorkflowService
             || $actor->teacherProfile?->id !== $report->teacher_id
         ) {
             throw new AuthorizationException(
-                'Hanya guru pemilik laporan yang dapat mengajukan laporan ini.'
+                'Hanya guru pemilik yang dapat menyelesaikan atau merevisi laporan ini.'
             );
         }
     }
