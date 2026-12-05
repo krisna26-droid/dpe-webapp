@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Models\LessonSession;
 use App\Models\MonthlyReport;
+use App\Models\MonthlyReportWhatsappShare;
 use App\Models\QuarterlyReport;
 use App\Models\QuarterlyReportFile;
+use App\Models\ReportWhatsappShare;
 use App\Models\Student;
 use App\Models\StudentAttendanceAudit;
 use App\Models\User;
@@ -37,10 +39,11 @@ class StudentPortalService
     {
         $reasons = [];
         if ($report->status !== 'approved') {
-            $reasons[] = 'Laporan bulan ini belum disetujui Admin.';
+            $reasons[] = 'Laporan bulan ini belum diselesaikan guru.';
         }
-        if (! $this->payments->paid($report->student_id, $report->report_month->format('Y-m'))) {
-            $reasons[] = 'Pembayaran bulan ini belum tervalidasi oleh Super Admin.';
+        $paid = $this->payments->paid($report->student_id, $report->report_month->format('Y-m'));
+        if (! $paid) {
+            $reasons[] = 'Pembayaran bulan ini belum tervalidasi.';
         }
         $snapshot = $report->approved_snapshot;
         if ($report->status === 'approved' && (! is_array($snapshot) || ($snapshot['snapshot_version'] ?? null) !== 2
@@ -49,10 +52,10 @@ class StudentPortalService
             || ($snapshot['report_month'] ?? null) !== $report->report_month->toDateString()
             || ! is_array($snapshot['public_content'] ?? null)
             || ($snapshot['public_content']['report_month'] ?? null) !== $report->report_month->toDateString())) {
-            $reasons[] = 'Salinan laporan yang disetujui belum tersedia. Hubungi Admin.';
+            $reasons[] = 'Salinan laporan final belum tersedia. Hubungi Admin.';
         }
 
-        return ['ready' => ! $reasons, 'reasons' => $reasons];
+        return ['ready' => ! $reasons, 'reasons' => $reasons, 'paid' => $paid];
     }
 
     public function monthlyPublic(MonthlyReport $report): array
@@ -89,12 +92,56 @@ class StudentPortalService
             $file = $report->files()->where('approval_revision', $report->revision_number)->where('source_snapshot_hash', $hash)->orderByDesc('version_number')->first();
             if (! $file || app(QuarterlyReportPdfService::class)->verifiedBytes($file) === null) {
                 $file = null;
-                $reasons[] = 'PDF final belum tersedia. Teacher atau Admin perlu menyiapkan file rapor.';
             }
         }
 
         return ['ready' => ! $reasons, 'reasons' => array_values(array_unique($reasons)), 'file' => $file,
-            'months' => collect($gate['months'])->map(fn ($month) => Arr::only($month, ['month', 'label', 'monthly_ok', 'paid']))->all()];
+            'snapshot' => $reasons ? null : $snapshot,
+            'paid' => collect($gate['months'])->every(fn ($month) => $month['paid']),
+            'months' => $gate['months']];
+    }
+
+    public function deliveryStatus(MonthlyReport|QuarterlyReport $report, ?array $state = null): array
+    {
+        if ($report->status !== 'approved') {
+            return ['code' => 'draft', 'label' => 'Draf'];
+        }
+
+        $monthly = $report instanceof MonthlyReport;
+        $state ??= $monthly ? $this->monthlyState($report) : $this->quarterlyState($report);
+        $shares = $monthly ? MonthlyReportWhatsappShare::query() : ReportWhatsappShare::query();
+        $shares->where('report_id', $report->id)->whereNotNull('confirmed_at');
+        if ($report->approved_at) {
+            $shares->where('confirmed_at', '>=', $report->approved_at);
+        }
+        if (! $monthly) {
+            $shares->where('contact_snapshot->approval_revision', $report->revision_number);
+        }
+        if ($shares->exists()) {
+            return ['code' => 'approved', 'label' => 'Pengiriman Dikonfirmasi'];
+        }
+        if (! $state['paid']) {
+            return ['code' => 'pending', 'label' => 'Menunggu Pembayaran'];
+        }
+
+        return $state['ready']
+            ? ['code' => 'approved', 'label' => 'Siap Dikirim']
+            : ['code' => 'pending', 'label' => 'Perlu Diperiksa'];
+    }
+
+    public function currentQuarterlyPdf(User $actor, QuarterlyReport $report): string
+    {
+        $student = $this->requireStudent($actor);
+        $report = $report->fresh(['cycle']);
+        abort_unless($report?->student_id === $student->id, 404);
+        $state = $this->quarterlyState($report);
+        abort_unless($state['ready'], 403);
+
+        if ($state['file'] && ($bytes = app(QuarterlyReportPdfService::class)->verifiedBytes($state['file'])) !== null) {
+            return $bytes;
+        }
+
+        return app(QuarterlyReportPdfRenderer::class)->render($state['snapshot']);
     }
 
     public function pdf(User $actor, QuarterlyReport $report, QuarterlyReportFile $file): string

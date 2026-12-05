@@ -18,8 +18,8 @@
     <article class="dpe-dashboard-card"><div class="dpe-dashboard-card__body"><p class="dpe-dashboard-kicker">Penerima utama</p><h3>{{ $contact['recipient_name'] ?: 'Belum ditetapkan' }}</h3><p>{{ $contact['relationship'] ?: 'Kontak penerima rapor' }} · {{ $contact['recipient_phone'] ?: 'Nomor perlu diperiksa' }}</p><p class="dpe-wa-hint">Perbaikan nama/nomor dilakukan melalui data wali dan penerima rapor siswa oleh Admin yang berwenang.</p></div></article>
 </div>
 @if($reasons)<div class="dpe-final-notice dpe-wa-notice" role="status"><strong>Berbagi belum dapat dilanjutkan</strong><ul>@foreach($reasons as $reason)<li>{{ $reason }}</li>@endforeach</ul></div>@endif
-@if(!$canSend)<div class="dpe-final-notice dpe-wa-notice">Admin Cabang dapat memeriksa riwayat. Teacher pemilik rapor melakukan pengiriman; Super Admin dapat membantu dengan identitas petugas tercatat.</div>@endif
-@if(!$share)
+@if(!$canSend)<div class="dpe-final-notice dpe-wa-notice">Gunakan halaman ini untuk melihat riwayat pengiriman. Guru pemilik rapor menyiapkan dan mengirim pesan.</div>@endif
+@if(!$share && $canSend)
 <form method="POST" action="{{ route($routeBase.'.whatsapp.preview', $report) }}" class="dpe-wa-options">
     @csrf
     <div class="dpe-dashboard-field"><label for="wa-method">Cara berbagi</label><select id="wa-method" name="method">@foreach($methods as $value => $label)<option value="{{ $value }}" @selected($options['method'] === $value)>{{ $label }}</option>@endforeach</select></div>
@@ -27,17 +27,17 @@
     <button type="submit" class="dpe-dashboard-button dpe-dashboard-button--outline">Perbarui pratinjau</button>
 </form>
 <p class="dpe-wa-hint dpe-wa-notice">Pilihan pratinjau diingat untuk akun Anda pada rapor ini selama sesi login aktif.</p>
-@else
+@elseif($share)
 <div class="dpe-wa-notice"><x-dashboard.status :status="$share->confirmed_at ? 'approved' : 'pending'" :label="$shareStatuses[$share->status] ?? 'Periksa riwayat'" /><p>{{ $methods[$share->method] }} · Disiapkan {{ $share->prepared_at->timezone($waZone)->format('d M Y H:i') }} · {{ $contact['operator_name'] }}</p></div>
 @endif
 <article class="dpe-dashboard-card dpe-wa-notice"><header class="dpe-dashboard-card__head"><div><h2>Pratinjau pesan</h2><p>{{ $options['method'] === 'link' ? 'Tautan membuka portal anak. Penerima tetap perlu login.' : 'Template pesan disiapkan. File PDF dilampirkan manual di WhatsApp sebelum dikirim.' }}</p></div></header><div class="dpe-dashboard-card__body">
     <label for="wa-message" class="dpe-wa-label">Pesan yang disiapkan</label><textarea id="wa-message" class="dpe-wa-message" rows="17" readonly>{{ $message }}</textarea>
-    @if(!$share)
+    @if(!$share && $canSend)
     <form method="POST" action="{{ route($routeBase.'.whatsapp.prepare', $report) }}" class="dpe-wa-actions" data-confirm-form data-confirm-title="Siapkan pesan WhatsApp?" data-confirm-message="Pastikan siswa, periode, penerima, dan sapaan sudah benar. Pesan belum dikirim pada langkah ini.">
         @csrf<input type="hidden" name="method" value="{{ $options['method'] }}"><input type="hidden" name="salutation" value="{{ $options['salutation'] }}"><input type="hidden" name="request_key" value="{{ $requestKey }}"><input type="hidden" name="expected_snapshot" value="{{ $expectedSnapshot }}">
         <button type="submit" class="dpe-dashboard-button dpe-dashboard-button--primary" @disabled(!$enabled)>Siapkan pesan</button>
     </form>
-    @else
+    @elseif($share && $canSend)
     <div class="dpe-wa-actions">
         @if($share->method === 'pdf')<form method="POST" action="{{ route($routeBase.'.whatsapp.download', [$report, $share]) }}">@csrf<button class="dpe-dashboard-button dpe-dashboard-button--primary" type="submit" @disabled(!$outboundEnabled)>1. Unduh PDF</button></form>@endif
         <form method="POST" action="{{ route($routeBase.'.whatsapp.open', [$report, $share]) }}" target="_blank" rel="noopener noreferrer">@csrf<button class="dpe-dashboard-button dpe-dashboard-button--primary" type="submit" @disabled(!$outboundEnabled)>{{ $share->method === 'pdf' ? '2. Buka WhatsApp' : 'Buka WhatsApp' }}</button></form>

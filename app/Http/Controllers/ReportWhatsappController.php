@@ -31,7 +31,7 @@ class ReportWhatsappController extends Controller
 
     public function preview(Request $request, QuarterlyReport $quarterlyReport): RedirectResponse
     {
-        $this->service->actor($request->user(), $quarterlyReport);
+        $this->service->actor($request->user(), $quarterlyReport, true);
         $options = $request->validate([
             'method' => ['required', 'string', Rule::in(array_keys(ReportWhatsappService::METHODS))],
             'salutation' => ['required', 'string', Rule::in(array_keys(ReportWhatsappService::SALUTATIONS))],
@@ -105,7 +105,7 @@ class ReportWhatsappController extends Controller
         $actor = $this->service->actor($request->user(), $report);
 
         return ['report' => $report->fresh(['student', 'cycle', 'teacher.user', 'branch']), 'routeBase' => $this->base($request),
-            'canSend' => in_array($actor->role_code, ['teacher', 'superadmin'], true),
+            'canSend' => $actor->role_code === 'teacher',
             'methods' => ReportWhatsappService::METHODS, 'salutations' => ReportWhatsappService::SALUTATIONS,
             'shareStatuses' => ReportWhatsappService::STATUSES,
             'shares' => ReportWhatsappShare::where('report_id', $report->id)->with('actor')->orderByDesc('prepared_at')->orderByDesc('id')->paginate(10)->withQueryString()];

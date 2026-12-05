@@ -9,7 +9,7 @@ use Illuminate\Validation\ValidationException;
 
 class MonthlyReportContentService
 {
-    public const STATUSES = ['draft' => 'Draf', 'revision' => 'Perlu revisi', 'submitted' => 'Diajukan', 'approved' => 'Disetujui'];
+    public const STATUSES = ['draft' => 'Draf', 'revision' => 'Perlu revisi', 'submitted' => 'Draf lama', 'approved' => 'Selesai'];
 
     public function __construct(private StudentProgressService $progress, private StudentAttendanceService $attendance) {}
 

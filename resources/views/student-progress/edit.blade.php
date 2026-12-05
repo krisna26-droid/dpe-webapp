@@ -19,7 +19,7 @@
     <section class="dpe-dashboard-grid dpe-progress-metrics" aria-label="Ringkasan periode siswa">
         <x-dashboard.metric-card label="Kategori terisi" :value="$completed.' / 8'" meta="Status dan deskripsi lengkap" icon="book" />
         <x-dashboard.metric-card label="Video belajar" :value="$videoCount.($targetReady ? ' / '.$monthlyReport->video_target : ' video')" :meta="$targetReady ? 'Kekurangan video tidak memblokir laporan' : 'Target perlu diperiksa oleh Super Admin'" tone="green" icon="video" />
-        <x-dashboard.metric-card label="Status periode" :value="['draft' => 'Draf', 'revision' => 'Revisi', 'submitted' => 'Diajukan', 'approved' => 'Disetujui'][$monthlyReport->status] ?? $monthlyReport->status" meta="Sumber penyusunan laporan bulanan" tone="purple" icon="report" />
+        <x-dashboard.metric-card label="Status periode" :value="['draft' => 'Draf', 'revision' => 'Revisi', 'submitted' => 'Draf lama', 'approved' => 'Selesai'][$monthlyReport->status] ?? $monthlyReport->status" meta="Sumber penyusunan laporan bulanan" tone="purple" icon="report" />
     </section>
     <form id="student-progress-form" method="POST" action="{{ route($routeBase.'.save', $monthlyReport) }}" class="dpe-dashboard-form dpe-progress-form">@csrf @method('PUT')<input type="hidden" name="expected_snapshot" value="{{ $expectedSnapshot }}">
         <article class="dpe-dashboard-card"><header class="dpe-dashboard-card__head"><div><h2>Delapan kategori perkembangan</h2><p>Isi status dan deskripsi bersama. Kategori yang belum dinilai boleh dikosongkan dalam draf.</p></div><span class="dpe-dashboard-badge">{{ $completed }} / 8</span></header><div class="dpe-dashboard-card__body">

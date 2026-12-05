@@ -130,7 +130,7 @@ class QuarterlyReportWorkflowService
             $before = $report->only(['teacher_id', 'skills', 'parent_note', 'revision_number', 'approved_snapshot', 'approved_at', 'approved_by_user_id']);
             $from = $report->status;
             $comment = null;
-            if ($action === 'submit' || $action === 'reopen') {
+            if (in_array($action, ['submit', 'finalize', 'reopen'], true)) {
                 abort_unless($actor->role_code === 'teacher' && $this->access->teacherId($actor) === $report->teacher_id, 403);
             } else {
                 abort_unless(in_array($action, ['approve', 'revision'], true) && $this->access->canManage($actor), 403);
@@ -141,10 +141,13 @@ class QuarterlyReportWorkflowService
             if (in_array($action, ['approve', 'revision'], true) && $report->status !== 'submitted') {
                 throw ValidationException::withMessages(['status' => 'Tindakan tinjauan hanya untuk rapor Diajukan.']);
             }
-            if ($action === 'reopen' && $report->status !== 'approved') {
-                throw ValidationException::withMessages(['status' => 'Revisi baru hanya dimulai dari rapor Disetujui.']);
+            if ($action === 'reopen' && ! in_array($from, ['approved', 'submitted'], true)) {
+                throw ValidationException::withMessages(['status' => 'Rapor ini sudah dapat diedit.']);
             }
-            if (in_array($action, ['submit', 'approve'], true)) {
+            if ($action === 'finalize' && ! in_array($from, ['draft', 'submitted', 'revision'], true)) {
+                throw ValidationException::withMessages(['status' => 'Rapor sudah selesai. Mulai revisi jika isinya perlu diubah.']);
+            }
+            if (in_array($action, ['submit', 'approve', 'finalize'], true)) {
                 $ready = $this->content->readiness($report);
                 if (! $ready['ready']) {
                     throw ValidationException::withMessages($ready['errors']);
@@ -156,11 +159,11 @@ class QuarterlyReportWorkflowService
                     throw ValidationException::withMessages(['comment' => 'Alasan revisi wajib diisi.']);
                 }
             }
-            $report->status = ['submit' => 'submitted', 'approve' => 'approved', 'revision' => 'revision', 'reopen' => 'draft'][$action];
+            $report->status = ['submit' => 'submitted', 'approve' => 'approved', 'finalize' => 'approved', 'revision' => 'revision', 'reopen' => 'draft'][$action];
             if ($action === 'submit') {
                 $report->submitted_at = now();
             }
-            if ($action === 'approve') {
+            if (in_array($action, ['approve', 'finalize'], true)) {
                 $report->approved_at = now();
                 $report->approved_by_user_id = $actor->id;
                 $report->approved_snapshot = $this->content->snapshot($report);

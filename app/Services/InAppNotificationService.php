@@ -34,9 +34,9 @@ class InAppNotificationService
                 $path = $this->access->reportPath($actor, $report);
                 $latest = $report->statusEvents()->orderByDesc('occurred_at')->orderByDesc('id')->first();
                 $version = [$report->status, $latest?->id, $report->teacher_id, $report->branch_id];
-                if ($report->status === 'submitted' && in_array($actor->role_code, ['admin', 'superadmin'], true)) {
-                    $items->push($this->item(['monthly-review', $report->id, $version], 'reports', 'Laporan bulanan menunggu tinjauan', $context,
-                        $report->submitted_at ?? $report->updated_at, $path, $report->branch?->timezone_name));
+                if ($report->status === 'submitted' && $actor->role_code === 'teacher') {
+                    $items->push($this->item(['monthly-finalize', $report->id, $version], 'reports', 'Laporan bulanan dapat diselesaikan',
+                        $context, $report->submitted_at ?? $report->updated_at, $path, $report->branch?->timezone_name));
                 }
                 if ($report->status === 'revision' && $actor->role_code === 'teacher') {
                     $items->push($this->item(['monthly-revision', $report->id, $version], 'reports', 'Laporan bulanan perlu direvisi', $context,
@@ -64,8 +64,8 @@ class InAppNotificationService
                 $path = $this->access->reportPath($actor, $report);
                 $context = $report->student?->full_name.' · '.$report->cycle?->start_month?->format('m/Y').'–'.$report->cycle?->end_month?->format('m/Y');
                 $identity = [$report->id, $report->status, $report->revision_number, $latest?->id, $report->teacher_id];
-                if (($actor->role_code === 'teacher' && $report->status === 'revision') || ($actor->role_code !== 'teacher' && $report->status === 'submitted')) {
-                    $items->push($this->item(['final-task', $identity], 'reports', $report->status === 'revision' ? 'Rapor tiga bulan perlu direvisi' : 'Rapor tiga bulan menunggu tinjauan',
+                if ($actor->role_code === 'teacher' && in_array($report->status, ['revision', 'submitted'], true)) {
+                    $items->push($this->item(['final-task', $identity], 'reports', $report->status === 'revision' ? 'Rapor tiga bulan perlu direvisi' : 'Rapor tiga bulan dapat diselesaikan',
                         $context, $latest?->occurred_at ?? $report->updated_at, $path, $report->branch?->timezone_name));
                 }
                 $due = $report->cycle?->share_due_on;
@@ -84,16 +84,16 @@ class InAppNotificationService
             ->with(['report.student', 'report.branch'])->get();
         foreach ($events as $event) {
             $report = $event->report;
-            $items->push($this->item(['monthly-event', $event->id], 'reports', 'Laporan bulanan disetujui',
+            $items->push($this->item(['monthly-event', $event->id], 'reports', 'Laporan bulanan selesai',
                 $report->student?->full_name.' · '.$report->report_month->format('m/Y'), $event->occurred_at,
                 $this->access->reportPath($actor, $report), $report->branch?->timezone_name));
         }
         $events = QuarterlyReportEvent::whereIn('report_id', $this->access->quarterly($actor)->select('id'))
-            ->where('event_type', 'approve')->whereBetween('occurred_at', [$since, $until])->where('actor_user_id', '!=', $actor->id)
+            ->whereIn('event_type', ['approve', 'finalize'])->whereBetween('occurred_at', [$since, $until])->where('actor_user_id', '!=', $actor->id)
             ->with(['report.student', 'report.branch', 'report.cycle'])->get();
         foreach ($events as $event) {
             $report = $event->report;
-            $items->push($this->item(['final-event', $event->id], 'reports', 'Rapor tiga bulan disetujui',
+            $items->push($this->item(['final-event', $event->id], 'reports', 'Rapor tiga bulan selesai',
                 $report->student?->full_name.' · '.$report->cycle?->start_month?->format('m/Y').'–'.$report->cycle?->end_month?->format('m/Y'),
                 $event->occurred_at, $this->access->reportPath($actor, $report), $report->branch?->timezone_name));
         }

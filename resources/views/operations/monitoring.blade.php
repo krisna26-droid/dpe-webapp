@@ -25,12 +25,12 @@
         <header class="dpe-dashboard-card__head"><div><h2>Laporan bulanan</h2><p>{{ $summary['video_missing'] }} perlu pemeriksaan video · {{ $summary['unpaid'] }} pembayaran belum tervalidasi. Status pembayaran diperiksa untuk siswa dan bulan kalender yang sama.</p></div><span class="dpe-dashboard-badge">{{ $rows->total() }} laporan</span></header>
         @if ($rows->isEmpty())<x-dashboard.empty title="Belum ada laporan sesuai filter" message="Periksa bulan/cabang/Teacher atau buka Perkembangan & Pesan untuk menyiapkan periode yang diperlukan." icon="report" />
         @else
-            <div class="dpe-dashboard-table-wrap"><table class="dpe-dashboard-table dpe-operations-table"><thead><tr><th>Siswa / Bulan</th><th>Cabang / Teacher</th><th>Persetujuan</th><th>Tenggat</th><th>Video</th><th>Pembayaran</th><th>Aksi</th></tr></thead><tbody>
+            <div class="dpe-dashboard-table-wrap"><table class="dpe-dashboard-table dpe-operations-table"><thead><tr><th>Siswa / Bulan</th><th>Cabang / Teacher</th><th>Pengiriman</th><th>Tenggat</th><th>Video</th><th>Pembayaran</th><th>Aksi</th></tr></thead><tbody>
                 @foreach ($rows as $row)@php($report = $row['report'])
                     <tr><td><strong>{{ $report->student?->full_name ?: 'Siswa' }}</strong><small>{{ $monthLabel }}</small></td><td><strong>{{ $report->branch?->name ?: '—' }}</strong><small>{{ $report->teacher?->user?->full_name ?: 'Teacher perlu diperiksa' }}</small></td>
-                        <td><x-dashboard.status :status="$report->status" :label="$statusLabels[$report->status] ?? 'Perlu diperiksa'" /></td>
-                        <td>{{ $report->due_on?->format('d/m/Y') ?: 'Belum ditetapkan' }}@if ($row['deadline'] === 'overdue')<small class="dpe-operations-warning">Terlewati</small>@elseif ($row['deadline'] === 'near')<small>Mendekat</small>@elseif ($report->status === 'approved')<small>Sudah disetujui</small>@endif</td>
-                        <td>{{ $row['video']['label'] }}@if ($report->status === 'approved')<small>Salinan persetujuan</small>@endif</td><td><span class="dpe-dashboard-badge {{ $row['paid'] ? 'dpe-dashboard-badge--success' : 'dpe-dashboard-badge--warning' }}">{{ $row['paid'] ? 'Tervalidasi' : 'Belum tervalidasi' }}</span></td>
+                        <td><x-dashboard.status :status="$row['delivery']['code']" :label="$row['delivery']['label']" /></td>
+                        <td>{{ $report->due_on?->format('d/m/Y') ?: 'Belum ditetapkan' }}@if ($row['deadline'] === 'overdue')<small class="dpe-operations-warning">Terlewati</small>@elseif ($row['deadline'] === 'near')<small>Mendekat</small>@elseif ($report->status === 'approved')<small>Sudah selesai</small>@endif</td>
+                        <td>{{ $row['video']['label'] }}@if ($report->status === 'approved')<small>Salinan final</small>@endif</td><td><span class="dpe-dashboard-badge {{ $row['paid'] ? 'dpe-dashboard-badge--success' : 'dpe-dashboard-badge--warning' }}">{{ $row['paid'] ? 'Tervalidasi' : 'Belum tervalidasi' }}</span></td>
                         <td><a class="dpe-dashboard-button dpe-dashboard-button--soft" href="{{ $row['path'] }}">Periksa laporan</a></td>
                     </tr>
                 @endforeach
@@ -45,13 +45,13 @@
         </tbody></table></div>@endif
     </article>
     <article class="dpe-dashboard-card" id="finalRows">
-        <header class="dpe-dashboard-card__head"><div><h2>Rapor tiga bulan dan kesiapan PDF</h2><p>Persetujuan final, tiga laporan bulanan, tiga pembayaran, dan file PDF diperiksa terpisah.</p></div><span class="dpe-dashboard-badge">{{ $finalRows->total() }} rapor</span></header>
+        <header class="dpe-dashboard-card__head"><div><h2>Rapor tiga bulan dan kesiapan PDF</h2><p>Akses portal mengikuti rapor yang selesai dan pembayaran ketiga bulan.</p></div><span class="dpe-dashboard-badge">{{ $finalRows->total() }} rapor</span></header>
         @if ($finalRows->isEmpty())<x-dashboard.empty title="Belum ada rapor tiga bulan sesuai filter" message="Siapkan rapor melalui menu Rapor Tiga Bulan setelah siklus siswa tersedia." icon="report" />
-        @else<div class="dpe-dashboard-table-wrap"><table class="dpe-dashboard-table dpe-operations-table"><thead><tr><th>Siswa / Siklus</th><th>Cabang / Teacher</th><th>Persetujuan final</th><th>Tiga bulan</th><th>PDF untuk portal</th><th>Aksi</th></tr></thead><tbody>
+        @else<div class="dpe-dashboard-table-wrap"><table class="dpe-dashboard-table dpe-operations-table"><thead><tr><th>Siswa / Siklus</th><th>Cabang / Teacher</th><th>Status rapor</th><th>Tiga bulan</th><th>PDF untuk portal</th><th>Aksi</th></tr></thead><tbody>
             @foreach ($finalRows as $row)@php($report = $row['report'])
                 <tr><td><strong>{{ $report->student?->full_name ?: 'Siswa' }}</strong><small>{{ $report->cycle?->start_month?->format('m/Y') }}–{{ $report->cycle?->end_month?->format('m/Y') }}</small></td><td><strong>{{ $report->branch?->name ?: '—' }}</strong><small>{{ $report->teacher?->user?->full_name ?: 'Teacher perlu diperiksa' }}</small></td>
-                    <td><x-dashboard.status :status="$report->status" :label="$statusLabels[$report->status] ?? 'Perlu diperiksa'" /><small>Tenggat: {{ $report->cycle?->share_due_on?->format('d/m/Y') ?: 'Belum ditetapkan' }}</small>@if ($row['deadline'] === 'overdue')<small class="dpe-operations-warning">Terlewati</small>@elseif ($row['deadline'] === 'near')<small>Mendekat</small>@endif</td>
-                    <td>@foreach ($row['portal']['months'] as $month)<small>{{ $month['label'] }} · laporan {{ $month['monthly_ok'] ? 'Approved' : 'belum Approved' }} · bayar {{ $month['paid'] ? 'tervalidasi' : 'belum tervalidasi' }}</small>@endforeach</td>
+                    <td><x-dashboard.status :status="$row['delivery']['code']" :label="$row['delivery']['label']" /><small>Tenggat: {{ $report->cycle?->share_due_on?->format('d/m/Y') ?: 'Belum ditetapkan' }}</small>@if ($row['deadline'] === 'overdue')<small class="dpe-operations-warning">Terlewati</small>@elseif ($row['deadline'] === 'near')<small>Mendekat</small>@endif</td>
+                    <td>@foreach ($row['portal']['months'] as $month)<small>{{ $month['label'] }} · bayar {{ $month['paid'] ? 'tervalidasi' : 'belum tervalidasi' }}</small>@endforeach</td>
                     <td><span class="dpe-dashboard-badge {{ $row['portal']['ready'] ? 'dpe-dashboard-badge--success' : 'dpe-dashboard-badge--warning' }}">{{ $row['portal']['ready'] ? 'Tersedia' : 'Belum siap' }}</span>@if (! $row['portal']['ready'])<ul class="dpe-operations-reasons">@foreach ($row['portal']['reasons'] as $reason)<li>{{ $reason }}</li>@endforeach</ul>@endif</td>
                     <td><a class="dpe-dashboard-button dpe-dashboard-button--soft" href="{{ $row['path'] }}">Periksa rapor</a></td>
                 </tr>

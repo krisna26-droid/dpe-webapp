@@ -13,7 +13,7 @@ class MonthlyProgressLockService
     {
         $report = MonthlyReport::whereKey($reportId)->lockForUpdate()->first();
         if ($report && ! in_array($report->status, ['draft', 'revision'], true)) {
-            throw ValidationException::withMessages(['status' => 'Isi laporan sudah dikunci. Tunggu permintaan revisi sebelum mengubah data.']);
+            throw ValidationException::withMessages(['status' => 'Isi laporan terkunci. Buka revisi dari halaman laporan untuk mengubah data.']);
         }
     }
 

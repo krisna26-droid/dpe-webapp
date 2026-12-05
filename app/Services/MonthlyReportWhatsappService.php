@@ -31,7 +31,7 @@ class MonthlyReportWhatsappService
         abort_unless($actor?->is_active, 403);
         $this->access->authorize($actor, $report);
         if ($write) {
-            abort_unless(in_array($actor->role_code, ['teacher', 'superadmin'], true), 403);
+            abort_unless($actor->role_code === 'teacher', 403);
         }
 
         return $actor;
@@ -79,7 +79,7 @@ class MonthlyReportWhatsappService
             'recipient_phone' => $phone, 'teacher_name' => $public['teacher_name'] ?? $report->teacher?->user?->full_name,
             'teacher_phone' => $report->teacher?->whatsapp_number, 'student_name' => $public['student_name'] ?? $report->student->full_name,
             'branch' => $public['branch_name'] ?? $report->branch->name, 'operator_name' => $actor->full_name,
-            'pdf_version' => $file?->version_number, 'approval_label' => 'Disetujui '.($report->approved_at?->format('d M Y H:i') ?? '—'),
+            'pdf_version' => $file?->version_number, 'approval_label' => 'Selesai '.($report->approved_at?->format('d M Y H:i') ?? '—'),
             'period' => $period];
         $charges = MonthlyCharge::where('student_id', $report->student_id)
             ->whereYear('charge_month', $report->report_month->year)->whereMonth('charge_month', $report->report_month->month)

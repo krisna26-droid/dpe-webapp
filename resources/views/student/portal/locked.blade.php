@@ -14,7 +14,7 @@
             @if (isset($months))
                 <div class="dpe-portal-grid dpe-portal-spaced">
                     @foreach ($months as $month)
-                        <div class="dpe-portal-item"><strong>{{ $month['label'] }}</strong><p>Laporan: {{ $month['monthly_ok'] ? 'Disetujui' : 'Belum disetujui' }}</p><p>Pembayaran: {{ $month['paid'] ? 'Tervalidasi' : 'Belum tervalidasi' }}</p></div>
+                        <div class="dpe-portal-item"><strong>{{ $month['label'] }}</strong><p>Pembayaran: {{ $month['paid'] ? 'Tervalidasi' : 'Belum tervalidasi' }}</p></div>
                     @endforeach
                 </div>
             @endif
