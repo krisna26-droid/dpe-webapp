@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Guardian;
+use App\Models\MonthlyReportWhatsappShare;
 use App\Models\ReportWhatsappShare;
 use App\Services\MonthlyReportContentService;
 use App\Services\PortalPaymentService;
@@ -19,6 +20,7 @@ class TeacherReportFinalizationTest extends TestCase
 
     public function test_monthly_portal_and_whatsapp_open_after_branch_admin_validates_payment(): void
     {
+        $this->student->update(['full_name' => 'Nabila Lestári']);
         $report = $this->monthly();
         $proof = $this->upload($this->charge());
         $finalize = route('teacher.monthly-reports.finalize', $report);
@@ -45,6 +47,25 @@ class TeacherReportFinalizationTest extends TestCase
             ->assertSee('PESAN PUBLIK')->assertSee('Siap Dikirim')->assertDontSee('Selesaikan Laporan');
         $this->post($finalize)->assertForbidden();
         $this->assertDatabaseCount('monthly_report_whatsapp_shares', 0);
+
+        Guardian::create([
+            'id' => (string) Str::uuid(), 'student_id' => $this->student->id, 'is_primary' => true,
+            'full_name' => 'Wali Siswa', 'relationship_name' => 'Orang tua', 'whatsapp_number' => '081234567899',
+        ]);
+        $this->student->update(['full_name' => 'Nama Siswa Terbaru']);
+        $preview = $this->actingAs($this->teacher->user)
+            ->get(route('teacher.monthly-reports.whatsapp.index', [$report, 'method' => 'pdf']))->assertOk();
+        $key = $preview->viewData('requestKey');
+        $this->post(route('teacher.monthly-reports.whatsapp.prepare', $report), [
+            'method' => 'pdf', 'salutation' => 'neutral',
+            'request_key' => $key, 'expected_snapshot' => $preview->viewData('expectedSnapshot'),
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $share = MonthlyReportWhatsappShare::where('request_key', $key)->firstOrFail();
+        $disposition = 'attachment; filename="Nabila Lestari - Rapor Bulanan Juli 2026.pdf"; filename*='
+            ."utf-8''".rawurlencode('Nabila Lestári - Rapor Bulanan Juli 2026.pdf');
+        $download = $this->post(route('teacher.monthly-reports.whatsapp.download', [$report, $share]))
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertHeader('Content-Disposition', $disposition);
+        $this->assertStringStartsWith('%PDF-', $download->getContent());
     }
 
     public function test_quarterly_requires_three_validated_months_and_opens_before_whatsapp_confirmation(): void
@@ -102,7 +123,8 @@ class TeacherReportFinalizationTest extends TestCase
             ->assertRedirect()->assertSessionHasNoErrors();
         $share = ReportWhatsappShare::where('request_key', $key)->firstOrFail();
         $this->assertDatabaseCount('quarterly_report_files', 1);
-        $this->post(route('teacher.quarterly-reports.whatsapp.download', [$report, $share]))->assertOk();
+        $this->post(route('teacher.quarterly-reports.whatsapp.download', [$report, $share]))->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename="Siswa Portal - Rapor 3 Bulanan Juli-September 2026.pdf"');
         $this->post(route('teacher.quarterly-reports.whatsapp.open', [$report, $share]))->assertRedirect();
         $this->post(route('teacher.quarterly-reports.whatsapp.confirm', [$report, $share]), [
             'sent_confirmed' => '1',

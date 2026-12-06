@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\MonthlyReport;
 use App\Models\MonthlyReportWhatsappShare;
 use App\Services\MonthlyReportWhatsappService;
+use App\Support\ReportPdfDownload;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -76,9 +77,12 @@ class MonthlyReportWhatsappController extends Controller
     public function download(Request $request, MonthlyReport $monthlyReport, MonthlyReportWhatsappShare $share): Response
     {
         $bytes = $this->service->operation($request->user(), $monthlyReport, $share, 'download');
+        $studentName = $share->contact_snapshot['student_name']
+            ?? $monthlyReport->approved_snapshot['public_content']['student_name']
+            ?? $monthlyReport->student?->full_name;
+        $period = $monthlyReport->report_month->locale('id')->translatedFormat('F Y');
 
-        return response($bytes, 200, ['Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="DPE-Rapor-Bulanan-'.$monthlyReport->report_month->format('Y-m').'.pdf"']);
+        return ReportPdfDownload::response($bytes, $studentName, 'Rapor Bulanan '.$period);
     }
 
     public function confirm(Request $request, MonthlyReport $monthlyReport, MonthlyReportWhatsappShare $share): RedirectResponse
