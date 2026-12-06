@@ -9,6 +9,8 @@ use App\Models\PaymentProof;
 use App\Models\Program;
 use App\Models\Student;
 use App\Models\StudentEnrollment;
+use App\Models\StudentTeacherAssignment;
+use App\Models\Teacher;
 use App\Models\User;
 use App\Services\BranchPaymentService;
 use App\Services\PortalPaymentService;
@@ -100,7 +102,7 @@ class BranchPaymentWorkflowTest extends TestCase
         $this->get(route('admin.payments.show', $this->charge))->assertOk()->assertSee('Alasan dari Super Admin')->assertSee('Keputusan pembayaran')
             ->assertSee('Periksa pembayaran')->assertDontSee('RAHASIA INTERNAL');
         $this->get(route('admin.payments.review.show', $proof))->assertOk()->assertSee('Validasi Pembayaran')->assertSee('Tolak Bukti');
-        $this->get(route('admin.payments.image', $proof))->assertOk()->assertHeader('Content-Type', 'image/png')
+        $this->get(route('admin.payments.image', $proof))->assertOk()->assertHeader('Content-Type', 'image/webp')
             ->assertHeader('X-Content-Type-Options', 'nosniff');
         $this->get(route('admin.payments.show', $this->secret))->assertForbidden();
         $other = $this->upload($this->secret);
@@ -109,6 +111,43 @@ class BranchPaymentWorkflowTest extends TestCase
         $this->get(route('admin.payments.index', ['branch_id' => $this->foreign->id]))->assertForbidden();
         $this->post(route('admin.payments.review', $other), ['status' => 'approved', 'expected_snapshot' => app(PortalPaymentService::class)->proofSignature($other)])->assertForbidden();
         $this->patchJson(route('superadmin.payment-proofs.review', $proof), ['status' => 'approved'])->assertForbidden();
+    }
+
+    public static function reviewRoles(): array
+    {
+        return [['admin'], ['superadmin']];
+    }
+
+    #[DataProvider('reviewRoles')]
+    public function test_review_preserves_the_filtered_list_after_a_decision_and_identifies_the_teacher(string $role): void
+    {
+        $program = Program::create(['id' => (string) Str::uuid(), 'code' => Str::random(8), 'name' => 'Program Uji', 'class_type' => 'branch', 'is_active' => true]);
+        StudentEnrollment::create(['id' => (string) Str::uuid(), 'student_id' => $this->charge->student_id, 'branch_id' => $this->branch->id,
+            'program_id' => $program->id, 'starts_on' => '2026-01-01']);
+        $account = $this->user('teacher');
+        $account->update(['full_name' => 'Guru Pengampu Uji']);
+        $teacher = Teacher::create(['id' => (string) Str::uuid(), 'user_id' => $account->id, 'whatsapp_number' => '081234567891', 'is_active' => true]);
+        StudentTeacherAssignment::create(['id' => (string) Str::uuid(), 'student_id' => $this->charge->student_id,
+            'teacher_id' => $teacher->id, 'starts_on' => '2026-01-01', 'is_report_owner' => true]);
+        $proof = $this->upload($this->charge);
+        $payments = app(PortalPaymentService::class);
+        $actor = $role === 'admin' ? $this->admin : $this->sa;
+        $show = $role === 'admin' ? 'admin.payments.review.show' : 'superadmin.payment-review.show';
+        $save = $role === 'admin' ? 'admin.payments.review' : 'superadmin.payment-review.review';
+        $filters = ['status' => 'all', 'q' => 'Siswa A', 'branch_id' => $this->branch->id, 'teacher_filter_id' => $teacher->id, 'page' => 1];
+        $queue = route($role.'.payment-review.index', $filters);
+        $context = [$proof, 'review_list' => $filters + ['scroll_y' => 540]];
+
+        $this->actingAs($actor)->get($queue)->assertOk()
+            ->assertSee('data-status-tone="warning"', false)
+            ->assertSee(route($show, [$proof, 'review_list' => $filters]));
+        $this->get(route($show, $context))->assertOk()
+            ->assertSee('Guru Pengampu Uji')->assertSee($queue.'#payment-review-scroll-540');
+
+        $this->post(route($save, $context), ['status' => 'approved', 'expected_snapshot' => $payments->proofSignature($proof)])
+            ->assertRedirect(route($show, $context));
+        $this->get(route($show, $context))->assertOk()
+            ->assertSee('data-status="approved" data-status-tone="success"', false)->assertSee($queue.'#payment-review-scroll-540');
     }
 
     public function test_branch_admin_can_approve_reject_and_cancel_approval_with_audit_attribution(): void
@@ -234,6 +273,30 @@ class BranchPaymentWorkflowTest extends TestCase
         $this->get(route('admin.payments.show', $this->charge))->assertForbidden();
     }
 
+    public function test_review_menu_lists_only_assigned_branch_proofs_and_opens_the_existing_review(): void
+    {
+        $proof = $this->upload($this->charge);
+        $outsideProof = $this->upload($this->secret);
+        $queue = 'admin.payment-review.index';
+        $review = route('admin.payments.review.show', $proof);
+
+        $this->actingAs($this->admin)->get(route('admin.dashboard'))->assertOk()
+            ->assertSee('href="'.route($queue).'"', false);
+        $this->get(route($queue))->assertOk()->assertSee($review)
+            ->assertViewHas('proofs', fn ($proofs) => $proofs->pluck('id')->all() === [$proof->id])
+            ->assertDontSee($outsideProof->charge->student->full_name)->assertDontSee($this->foreign->name);
+        $this->get(route($queue, ['branch_id' => $this->foreign->id]))->assertForbidden();
+
+        $this->get($review)->assertOk()->assertSee('Kembali ke Review Pembayaran');
+        $this->post(route('admin.payments.review', $proof), [
+            'status' => 'approved',
+            'expected_snapshot' => app(PortalPaymentService::class)->proofSignature($proof),
+        ])->assertRedirect($review);
+        $this->get(route($queue))->assertOk()->assertViewHas('proofs', fn ($proofs) => $proofs->isEmpty());
+        $this->get(route($queue, ['status' => 'approved']))->assertOk()
+            ->assertViewHas('proofs', fn ($proofs) => $proofs->pluck('id')->all() === [$proof->id]);
+    }
+
     public static function forbiddenRoles(): array { return [['teacher'], ['student']]; }
 
     #[DataProvider('forbiddenRoles')]
@@ -241,7 +304,7 @@ class BranchPaymentWorkflowTest extends TestCase
     {
         $proof = $this->upload($this->charge);
         $this->actingAs($this->user($role));
-        foreach ([route('admin.payments.index'), route('admin.payments.show', $this->charge), route('admin.payments.image', $proof),
+        foreach ([route('admin.payments.index'), route('admin.payment-review.index'), route('admin.payments.show', $this->charge), route('admin.payments.image', $proof),
             route('admin.payments.download', ['format' => 'xlsx'])] as $url) { $this->get($url)->assertForbidden(); }
     }
 

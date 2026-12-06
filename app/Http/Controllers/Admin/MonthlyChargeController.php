@@ -21,6 +21,11 @@ class MonthlyChargeController extends Controller
         return view('monthly-charges.index', $list->viewData($request));
     }
 
+    public function teacherOptions(Request $request, MonthlyChargeListService $list): JsonResponse
+    {
+        return response()->json(['teachers' => $list->teacherOptions($request)]);
+    }
+
     public function create(Request $request, MonthlyChargeStudentFilterService $filter): View
     {
         return view('monthly-charges.create', $filter->options($request->user(), $filter->filters($request, oldInput: true), allowUnavailable: true));
@@ -42,13 +47,18 @@ class MonthlyChargeController extends Controller
         return redirect()->route('admin.monthly-charges.show', $charge)->with('success', 'Tagihan bulanan berhasil dibuat.');
     }
 
-    public function show(MonthlyCharge $monthlyCharge, BranchPaymentService $payments): View
+    public function show(Request $request, MonthlyCharge $monthlyCharge, BranchPaymentService $payments,
+        MonthlyChargeListService $list, MonthlyChargeStudentFilterService $filter): View
     {
-        $charge = $payments->charge(auth()->user(), $monthlyCharge->id)->load([
+        $charge = $payments->charge($request->user(), $monthlyCharge->id)->load([
             'student.portalUser', 'branch', 'paymentProofs.imageFile', 'paymentProofs.uploadedBy', 'paymentProofs.reviewedBy',
         ]);
 
-        return view('monthly-charges.show', ['monthlyCharge' => $charge]);
+        return view('monthly-charges.show', [
+            'monthlyCharge' => $charge,
+            'returnUrl' => $list->returnUrl($request, $charge),
+            'teacherNames' => $filter->teacherNamesForCharge($charge),
+        ]);
     }
 
     public function edit(MonthlyCharge $monthlyCharge, BranchPaymentService $payments): View

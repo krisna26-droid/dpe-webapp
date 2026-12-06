@@ -26,6 +26,11 @@ class MonthlyChargeController extends Controller
         return view('monthly-charges.index', $list->viewData($request));
     }
 
+    public function teacherOptions(Request $request, MonthlyChargeListService $list): JsonResponse
+    {
+        return response()->json(['teachers' => $list->teacherOptions($request)]);
+    }
+
     public function create(Request $request, MonthlyChargeStudentFilterService $filter): View
     {
         return view(
@@ -60,7 +65,10 @@ class MonthlyChargeController extends Controller
     }
 
     public function show(
-        MonthlyCharge $monthlyCharge
+        Request $request,
+        MonthlyCharge $monthlyCharge,
+        MonthlyChargeListService $list,
+        MonthlyChargeStudentFilterService $filter,
     ): View {
         $monthlyCharge->load([
             'student.portalUser',
@@ -70,10 +78,11 @@ class MonthlyChargeController extends Controller
             'paymentProofs.reviewedBy',
         ]);
 
-        return view(
-            'monthly-charges.show',
-            compact('monthlyCharge')
-        );
+        return view('monthly-charges.show', [
+            'monthlyCharge' => $monthlyCharge,
+            'returnUrl' => $list->returnUrl($request, $monthlyCharge),
+            'teacherNames' => $filter->teacherNamesForCharge($monthlyCharge),
+        ]);
     }
 
     public function edit(

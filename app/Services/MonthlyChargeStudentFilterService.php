@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\ClassGroup;
 use App\Models\LessonSession;
+use App\Models\MonthlyCharge;
 use App\Models\MonthlyReport;
 use App\Models\Student;
 use App\Models\Teacher;
@@ -20,6 +21,7 @@ class MonthlyChargeStudentFilterService
     public function __construct(
         private DashboardSettingsService $settings,
         private StudentProgressAccessService $progress,
+        private StudentProgressTeacherService $teacherContext,
     ) {}
 
     public function filters(Request $request, bool $oldInput = false): array
@@ -56,23 +58,28 @@ class MonthlyChargeStudentFilterService
         return compact('month', 'branches', 'branchIds', 'students', 'teachers');
     }
 
-    public function teacherOptions(Builder $students, CarbonImmutable $month, ?Collection $branchIds): Collection
+    public function teacherOptions(Builder $students, ?CarbonImmutable $month, ?Collection $branchIds): Collection
     {
         $teachers = Teacher::query()->where('is_active', true)
             ->whereHas('user', fn ($u) => $u->where('is_active', true)->where('role_code', 'teacher')->whereNull('deleted_at'));
         if ($branchIds !== null) {
-            $start = $month->toDateString();
-            $end = $month->endOfMonth()->toDateString();
+            $start = $month?->toDateString();
+            $end = $month?->endOfMonth()->toDateString();
+            $during = fn ($query) => $query->when($month !== null, fn ($query) => $query->whereDate('starts_on', '<=', $end)
+                ->where(fn ($query) => $query->whereNull('ends_on')->orWhereDate('ends_on', '>=', $start)));
             $teachers->where(fn ($t) => $t
-                ->whereHas('branchAssignments', fn ($a) => $a->whereIn('branch_id', $branchIds)->whereDate('starts_on', '<=', $end)
-                    ->where(fn ($a) => $a->whereNull('ends_on')->orWhereDate('ends_on', '>=', $start)))
-                ->orWhereHas('studentAssignments', fn ($a) => $a->whereIn('student_id', (clone $students)->select('students.id'))
-                    ->whereDate('starts_on', '<=', $end)->where(fn ($a) => $a->whereNull('ends_on')->orWhereDate('ends_on', '>=', $start)))
+                ->whereHas('branchAssignments', fn ($a) => $during($a->whereIn('branch_id', $branchIds)))
+                ->orWhereHas('studentAssignments', fn ($a) => $during($a->whereIn('student_id', (clone $students)->select('students.id')))
+                    ->whereHas('student.enrollments', fn ($e) => $during($e->whereIn('branch_id', $branchIds))
+                        ->where(fn ($dates) => $dates->whereNull('student_teacher_assignments.ends_on')
+                            ->orWhereColumn('student_enrollments.starts_on', '<=', 'student_teacher_assignments.ends_on'))
+                        ->where(fn ($dates) => $dates->whereNull('student_enrollments.ends_on')
+                            ->orWhereColumn('student_enrollments.ends_on', '>=', 'student_teacher_assignments.starts_on'))))
                 ->orWhereHas('classGroups', fn ($g) => $g->whereIn('branch_id', $branchIds)->where('is_active', true))
                 ->orWhereIn('id', LessonSession::query()->select('teacher_id')->whereIn('branch_id', $branchIds)
-                    ->whereRaw('DATE(COALESCE(actual_start_at, planned_start_at)) BETWEEN ? AND ?', [$start, $end]))
+                    ->when($month !== null, fn ($q) => $q->whereRaw('DATE(COALESCE(actual_start_at, planned_start_at)) BETWEEN ? AND ?', [$start, $end])))
                 ->orWhereIn('id', MonthlyReport::query()->select('teacher_id')->whereIn('branch_id', $branchIds)
-                    ->whereDate('report_month', $start)));
+                    ->when($month !== null, fn ($q) => $q->whereDate('report_month', $start))));
         }
 
         return $teachers->with('user')->get()->sortBy(fn ($t) => $t->user->full_name)->values();
@@ -101,37 +108,72 @@ class MonthlyChargeStudentFilterService
 
     private function filterPrimaryTeacher(Builder $students, string $teacherId, CarbonImmutable $month, Collection $branchIds): Collection
     {
+        return $this->withPeriodAssignments($students, $month, $branchIds)->get()
+            ->filter(function (Student $student) use ($teacherId, $month) {
+                $teachers = $this->primaryTeacherIds($student, $month);
+
+                // Other dated learning records already matched in the roster query.
+                return $teachers->isEmpty() || $teachers->contains($teacherId);
+            })->values();
+    }
+
+    private function withPeriodAssignments(Builder $students, CarbonImmutable $month, Collection $branchIds): Builder
+    {
         $start = $month->toDateString();
         $end = $month->endOfMonth()->toDateString();
         $inMonth = fn ($q) => $q->whereDate('starts_on', '<=', $end)
             ->where(fn ($q) => $q->whereNull('ends_on')->orWhereDate('ends_on', '>=', $start));
-        $candidates = $students->with([
+        return $students->with([
             'enrollments' => fn ($q) => $inMonth($q)->whereIn('branch_id', $branchIds),
             'studentTeacherAssignments' => $inMonth,
             'classGroupMemberships' => fn ($q) => $inMonth($q)->whereHas('classGroup', fn ($q) => $q->where('is_active', true)
                 ->whereIn('branch_id', $branchIds)->whereNotNull('default_teacher_id'))->with('classGroup'),
-        ])->get();
+        ]);
+    }
 
-        return $candidates->filter(function (Student $student) use ($teacherId, $start, $end) {
-            $overlapsEnrollment = function ($period, ?ClassGroup $group = null) use ($student, $start, $end) {
-                return $student->enrollments->contains(fn ($enrollment) =>
-                    (! $group || ($enrollment->branch_id === $group->branch_id && $enrollment->program_id === $group->program_id))
-                    && max($start, $student->began_on->toDateString(), $period->starts_on->toDateString(), $enrollment->starts_on->toDateString())
-                        <= min($end, $period->ends_on?->toDateString() ?? $end, $enrollment->ends_on?->toDateString() ?? $end));
-            };
-            $assignments = $student->studentTeacherAssignments->filter(fn ($assignment) => $overlapsEnrollment($assignment));
-            $owners = $assignments->where('is_report_owner', true);
-            if ($owners->isNotEmpty()) {
-                return $owners->contains('teacher_id', $teacherId);
-            }
+    private function primaryTeacherIds(Student $student, CarbonImmutable $month): Collection
+    {
+        $start = $month->toDateString();
+        $end = $month->endOfMonth()->toDateString();
+        $overlapsEnrollment = function ($period, ?ClassGroup $group = null) use ($student, $start, $end) {
+            return $student->enrollments->contains(fn ($enrollment) =>
+                (! $group || ($enrollment->branch_id === $group->branch_id && $enrollment->program_id === $group->program_id))
+                && max($start, $student->began_on->toDateString(), $period->starts_on->toDateString(), $enrollment->starts_on->toDateString())
+                    <= min($end, $period->ends_on?->toDateString() ?? $end, $enrollment->ends_on?->toDateString() ?? $end));
+        };
+        $assignments = $student->studentTeacherAssignments->filter(fn ($assignment) => $overlapsEnrollment($assignment));
+        $owners = $assignments->where('is_report_owner', true);
+        if ($owners->isNotEmpty()) {
+            return $owners->pluck('teacher_id');
+        }
 
-            $classes = $student->classGroupMemberships
-                ->filter(fn ($membership) => $membership->classGroup && $overlapsEnrollment($membership, $membership->classGroup));
-            $regularTeachers = $assignments->pluck('teacher_id')->merge($classes->pluck('classGroup.default_teacher_id'))->filter();
+        $classes = $student->classGroupMemberships
+            ->filter(fn ($membership) => $membership->classGroup && $overlapsEnrollment($membership, $membership->classGroup));
 
-            // A report or regular lesson can identify the teacher for older records without a dated assignment.
-            return $regularTeachers->isEmpty() || $regularTeachers->contains($teacherId);
-        })->values();
+        return $assignments->pluck('teacher_id')->merge($classes->pluck('classGroup.default_teacher_id'))->filter();
+    }
+
+    public function teacherNamesForCharge(MonthlyCharge $charge): array
+    {
+        $month = CarbonImmutable::instance($charge->charge_month)->startOfMonth();
+        $student = $this->withPeriodAssignments(Student::withTrashed()->whereKey($charge->student_id),
+            $month, collect([$charge->branch_id]))->first();
+        if (! $student) {
+            return [];
+        }
+
+        $teacherIds = $this->primaryTeacherIds($student, $month);
+        if ($teacherIds->isEmpty()) {
+            $teacherIds = $student->monthlyReports()->where('branch_id', $charge->branch_id)
+                ->whereDate('report_month', $month->toDateString())->pluck('teacher_id')->filter();
+        }
+        if ($teacherIds->isEmpty()) {
+            $context = $this->teacherContext->context($student->withoutRelations(), $month, $charge->branch_id, includeMakeup: false);
+            $teacherIds = $context['teacherSources']->keys();
+        }
+
+        return Teacher::withTrashed()->whereKey($teacherIds->unique()->values()->all())->with('user')->get()
+            ->pluck('user.full_name')->filter()->unique()->sort(SORT_NATURAL | SORT_FLAG_CASE)->values()->all();
     }
 
     public function options(User $user, array $filters, bool $allowUnavailable = false): array

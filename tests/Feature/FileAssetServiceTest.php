@@ -77,7 +77,7 @@ class FileAssetServiceTest extends TestCase
             [
                 'id' => $asset->id,
                 'original_name' => 'teacher.jpg',
-                'mime_type' => 'image/jpeg',
+                'mime_type' => 'image/webp',
             ]
         );
 
@@ -86,6 +86,59 @@ class FileAssetServiceTest extends TestCase
             ->assertExists(
                 $asset->storage_key
             );
+        $bytes = Storage::disk('local')->get($asset->storage_key);
+        $this->assertStringEndsWith('.webp', $asset->storage_key);
+        $this->assertSame(IMAGETYPE_WEBP, getimagesizefromstring($bytes)[2]);
+        $this->assertSame(strlen($bytes), $asset->size_bytes);
+        $this->assertSame(hash('sha256', $bytes), $asset->sha256_hex);
+    }
+
+    public function test_png_transparency_is_preserved_and_webp_is_not_encoded_twice(): void
+    {
+        Storage::fake('local');
+        $image = imagecreatetruecolor(20, 12);
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        imagefill($image, 0, 0, imagecolorallocatealpha($image, 20, 50, 80, 127));
+        ob_start();
+        imagepng($image);
+        $png = ob_get_clean();
+
+        $service = app(FileAssetService::class);
+        $first = $service->store(UploadedFile::fake()->createWithContent('sign.png', $png), 'report-signatures');
+        $webp = Storage::disk('local')->get($first->storage_key);
+        $converted = imagecreatefromstring($webp);
+        $this->assertSame([20, 12], [imagesx($converted), imagesy($converted)]);
+        $this->assertSame(127, (imagecolorat($converted, 0, 0) >> 24) & 127);
+        $second = $service->store(UploadedFile::fake()->createWithContent('sign.webp', $webp), 'teacher-photos');
+        $this->assertSame($webp, Storage::disk('local')->get($second->storage_key));
+    }
+
+    public function test_non_image_files_keep_their_bytes_and_format(): void
+    {
+        Storage::fake('local');
+        $pdf = "%PDF-1.4\n%%EOF\n";
+        $asset = app(FileAssetService::class)->store(UploadedFile::fake()->createWithContent('report.pdf', $pdf), 'reports');
+
+        $this->assertStringEndsWith('.pdf', $asset->storage_key);
+        $this->assertSame('application/pdf', $asset->mime_type);
+        $this->assertSame($pdf, Storage::disk('local')->get($asset->storage_key));
+    }
+
+    public function test_supported_gif_and_bmp_photos_are_saved_as_webp(): void
+    {
+        Storage::fake('local');
+        $image = imagecreatetruecolor(25, 15);
+        foreach (['gif' => 'imagegif', 'bmp' => 'imagebmp'] as $format => $encode) {
+            ob_start();
+            $encode($image);
+            $bytes = ob_get_clean();
+            $asset = app(FileAssetService::class)->store(UploadedFile::fake()->createWithContent('photo.'.$format, $bytes), 'student-photos');
+            $stored = Storage::disk('local')->get($asset->storage_key);
+
+            $this->assertSame('image/webp', $asset->mime_type);
+            $this->assertSame([25, 15, IMAGETYPE_WEBP], array_slice(getimagesizefromstring($stored), 0, 3));
+        }
     }
     public function test_file_asset_can_be_deleted(): void
     {

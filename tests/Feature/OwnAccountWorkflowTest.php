@@ -182,7 +182,7 @@ class OwnAccountWorkflowTest extends TestCase
     public function test_photo_is_private_and_only_own_photo_can_be_served(): void
     {
         $photo=$this->photo();$path=Storage::disk('local')->path($photo->storage_key);
-        $this->get(route('teacher.profile.photo',['teacher_id'=>$this->otherTeacher->id]))->assertOk()->assertHeader('Content-Type','image/png')
+        $this->get(route('teacher.profile.photo',['teacher_id'=>$this->otherTeacher->id]))->assertOk()->assertHeader('Content-Type','image/webp')
             ->assertHeader('X-Content-Type-Options','nosniff')->assertHeader('Cache-Control','max-age=0, no-store, private');
         $this->assertSame(hash_file('sha256',$path),$photo->sha256_hex);
         $this->actingAs($this->otherTeacher->user)->get(route('teacher.profile.photo'))->assertNotFound();
@@ -198,7 +198,15 @@ class OwnAccountWorkflowTest extends TestCase
 
     public function test_legacy_raster_photo_uploaded_by_admin_can_still_be_viewed(): void
     {
-        $legacy=app(\App\Services\FileAssetService::class)->store(UploadedFile::fake()->image('legacy.gif',100,100),'teacher-photos');
+        $upload = UploadedFile::fake()->image('legacy.gif', 100, 100);
+        $id = (string) Str::uuid();
+        $bytes = file_get_contents($upload->getRealPath());
+        $key = 'teacher-photos/'.$id.'.gif';
+        Storage::disk('local')->put($key, $bytes);
+        $legacy = FileAsset::create([
+            'id' => $id, 'storage_key' => $key, 'original_name' => 'legacy.gif',
+            'mime_type' => 'image/gif', 'size_bytes' => strlen($bytes), 'sha256_hex' => hash('sha256', $bytes),
+        ]);
         $this->teacher->update(['photo_file_id'=>$legacy->id]);
         $this->actingAs($this->teacherUser)->get(route('teacher.profile.photo'))->assertOk()->assertHeader('Content-Type','image/gif');
     }

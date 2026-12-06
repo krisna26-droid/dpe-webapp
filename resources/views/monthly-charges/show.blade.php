@@ -43,7 +43,7 @@
                 <x-dashboard.icon name="settings" />
                 <span>Edit tagihan</span>
             </a>
-            <a class="dpe-dashboard-button dpe-dashboard-button--outline" href="{{ route($routePrefix.'.monthly-charges.index') }}">
+            <a class="dpe-dashboard-button dpe-dashboard-button--outline" href="{{ $returnUrl }}">
                 <x-dashboard.icon name="back" />
                 <span>Kembali</span>
             </a>
@@ -67,6 +67,10 @@
                         @if ($monthlyCharge->student?->portalUser?->username)
                             <p class="dpe-dashboard-field__hint">{{ $monthlyCharge->student->portalUser->username }}</p>
                         @endif
+                    </div>
+                    <div class="dpe-dashboard-detail">
+                        <p class="dpe-dashboard-detail__label">Guru pengampu</p>
+                        <p class="dpe-dashboard-detail__value">{{ $teacherNames ? implode(', ', $teacherNames) : 'Guru belum ditetapkan' }}</p>
                     </div>
                     <div class="dpe-dashboard-detail">
                         <p class="dpe-dashboard-detail__label">Cabang</p>

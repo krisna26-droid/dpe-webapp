@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Models\Branch;
+use App\Models\MonthlyCharge;
 use App\Models\Student;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 class MonthlyChargeListService
@@ -17,7 +19,7 @@ class MonthlyChargeListService
         private MonthlyChargeStudentFilterService $studentFilter,
     ) {}
 
-    public function viewData(Request $request): array
+    private function context(Request $request): array
     {
         $actor = $this->settings->actor($request->user());
         $canFilterBranch = $actor->role_code === 'superadmin';
@@ -47,6 +49,22 @@ class MonthlyChargeListService
             $month,
             $branchIds,
         );
+
+        return compact('branches', 'teachers', 'filters', 'month', 'branchIds', 'canFilterBranch', 'scopedCharges', 'eligibleEnrollments', 'unbilledStudents');
+    }
+
+    public function teacherOptions(Request $request): array
+    {
+        return $this->context($request)['teachers']->map(fn ($teacher) => [
+            'id' => $teacher->id, 'label' => $teacher->user->full_name,
+        ])->all();
+    }
+
+    public function viewData(Request $request): array
+    {
+        ['branches' => $branches, 'teachers' => $teachers, 'filters' => $filters, 'month' => $month,
+            'branchIds' => $branchIds, 'canFilterBranch' => $canFilterBranch, 'scopedCharges' => $scopedCharges,
+            'eligibleEnrollments' => $eligibleEnrollments, 'unbilledStudents' => $unbilledStudents] = $this->context($request);
         $query = $this->students($filters['charge_status'], $scopedCharges, $unbilledStudents);
 
         if ($filters['q'] !== '') {
@@ -72,7 +90,32 @@ class MonthlyChargeListService
         return compact('branches', 'teachers', 'filters', 'students', 'month', 'canFilterBranch', 'teacherUnavailable');
     }
 
-    private function filters(Request $request, bool $canFilterBranch): array
+    public function returnUrl(Request $request, MonthlyCharge $charge): string
+    {
+        $canFilterBranch = $request->user()->role_code === 'superadmin';
+        $route = ($canFilterBranch ? 'superadmin' : 'admin').'.monthly-charges.index';
+        $context = $request->query('charge_list');
+        if (! is_array($context)) {
+            return route($route);
+        }
+
+        $validator = Validator::make($context, $this->filterRules($canFilterBranch) + [
+            'page' => ['required', 'integer', 'min:1'],
+            'scroll_y' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+        ]);
+        if ($validator->fails()) {
+            return route($route);
+        }
+
+        $parameters = $validator->validated();
+        $scroll = $parameters['scroll_y'] ?? null;
+        unset($parameters['scroll_y']);
+        $fragment = $scroll === null ? 'monthly-charge-'.$charge->id : 'monthly-charge-scroll-'.(int) $scroll;
+
+        return route($route, $parameters).'#'.$fragment;
+    }
+
+    private function filterRules(bool $canFilterBranch): array
     {
         $rules = [
             'month' => ['nullable', 'date_format:Y-m'],
@@ -83,7 +126,12 @@ class MonthlyChargeListService
         if ($canFilterBranch) {
             $rules['branch_id'] = ['nullable', 'uuid'];
         }
-        $data = $request->validate($rules);
+        return $rules;
+    }
+
+    private function filters(Request $request, bool $canFilterBranch): array
+    {
+        $data = $request->validate($this->filterRules($canFilterBranch));
 
         return [
             'month' => $data['month'] ?? today()->format('Y-m'),

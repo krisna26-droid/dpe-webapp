@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\LessonSession;
 use App\Models\Student;
+use App\Models\StudentAttendanceAudit;
 use App\Models\Teacher;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -12,7 +13,7 @@ class StudentProgressTeacherService
 {
     public function __construct(private StudentAttendanceService $attendance) {}
 
-    public function context(Student $student, CarbonImmutable $month, string $branchId): array
+    public function context(Student $student, CarbonImmutable $month, string $branchId, bool $includeMakeup = true): array
     {
         $start = max($month->toDateString(), $student->began_on->toDateString());
         $end = $month->endOfMonth()->toDateString();
@@ -45,8 +46,9 @@ class StudentProgressTeacherService
             ->where(fn ($q) => $q->whereHas('sessionStudents', fn ($q) => $q->where('student_id', $student->id))
                 ->orWhereHas('classGroup.memberships', fn ($q) => $q->where('student_id', $student->id)))
             ->with(['branch', 'replacementSessions'])->get();
+        $makeupSessions = $includeMakeup ? collect() : StudentAttendanceAudit::currentMakeupSessionIds($student->id, $sessions->modelKeys())->flip();
         foreach ($sessions as $session) {
-            if (! $session->isCancelled() && ! $this->attendance->isSuperseded($session)
+            if (! $makeupSessions->has($session->id) && ! $session->isCancelled() && ! $this->attendance->isSuperseded($session)
                 && $this->attendance->eligibleToAttach($student, $session)) {
                 $this->source($sources, $session->teacher_id, $session->class_group_id ? 'Teacher pertemuan kelas' : 'Teacher pertemuan private');
             }

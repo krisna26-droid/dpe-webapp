@@ -18,6 +18,8 @@ use Illuminate\Validation\ValidationException;
 
 class WebsiteContentService
 {
+    public function __construct(private FileAssetService $files) {}
+
     public function authorize(User $actor): void
     {
         abort_unless($actor->role_code === 'superadmin' && $actor->is_active, 403);
@@ -113,17 +115,12 @@ class WebsiteContentService
                 }
                 if (($input['image'] ?? null) instanceof UploadedFile) {
                     $file = $input['image'];
-                    $id = (string) Str::uuid();
-                    $extension = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$file->getMimeType()] ?? null;
-                    if (! $extension || ! WebsiteContentDefinition::imageAllowed($key)) {
+                    if (! in_array($file->getMimeType(), ['image/jpeg', 'image/png', 'image/webp'], true)
+                        || ! WebsiteContentDefinition::imageAllowed($key)) {
                         throw ValidationException::withMessages(['image' => 'Format foto tidak didukung.']);
                     }
-                    $newPath = 'website/content/'.$id.'.'.$extension;
-                    if (! Storage::disk('local')->putFileAs('website/content', $file, $id.'.'.$extension)) {
-                        throw ValidationException::withMessages(['image' => 'Foto belum berhasil disimpan. Coba kembali.']);
-                    }
-                    $asset = FileAsset::create(['id' => $id, 'storage_key' => $newPath, 'original_name' => $file->getClientOriginalName(),
-                        'mime_type' => $file->getMimeType(), 'size_bytes' => $file->getSize(), 'sha256_hex' => hash_file('sha256', $file->getRealPath())]);
+                    $asset = $this->files->store($file, 'website/content', 'image', WebsiteContentDefinition::uploadLimitKb() * 1024);
+                    $newPath = $asset->storage_key;
                     $payload['image_file_id'] = $asset->id;
                 }
                 if ($payload['image_file_id']) {
