@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\QuarterlyReport;
 use App\Models\ReportWhatsappShare;
 use App\Services\ReportWhatsappService;
+use App\Support\ReportPdfDownload;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -76,9 +77,15 @@ class ReportWhatsappController extends Controller
     public function download(Request $request, QuarterlyReport $quarterlyReport, ReportWhatsappShare $share): Response
     {
         $bytes = $this->service->operation($request->user(), $quarterlyReport, $share, 'download');
+        $studentName = $share->contact_snapshot['student_name']
+            ?? $quarterlyReport->approved_snapshot['student_name']
+            ?? $quarterlyReport->student?->full_name;
+        $start = $quarterlyReport->cycle->start_month->locale('id');
+        $end = $quarterlyReport->cycle->end_month->locale('id');
+        $startFormat = $start->year === $end->year ? 'F' : 'F Y';
+        $period = $start->translatedFormat($startFormat).'-'.$end->translatedFormat('F Y');
 
-        return response($bytes, 200, ['Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="DPE-Rapor-'.$quarterlyReport->cycle->start_month->format('Y-m').'.pdf"']);
+        return ReportPdfDownload::response($bytes, $studentName, 'Rapor 3 Bulanan '.$period);
     }
 
     public function confirm(Request $request, QuarterlyReport $quarterlyReport, ReportWhatsappShare $share): RedirectResponse
