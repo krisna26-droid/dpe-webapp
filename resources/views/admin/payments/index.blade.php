@@ -1,10 +1,18 @@
 @extends('layouts.dashboard')
-@section('title', 'Pembayaran Cabang')
-@section('heading', 'Pembayaran Cabang')
+@section('title', 'Rekap Pembayaran')
+@section('heading', 'Rekap Pembayaran')
 @section('description', 'Pantau pembayaran siswa per bulan dan unduh rekap cabang.')
 @section('content')
     <div class="dpe-settings-page">
-        <section class="dpe-dashboard-page-header"><div class="dpe-dashboard-page-header__copy"><p class="dpe-dashboard-kicker">Admin / Pembayaran</p><h2>Rekap pembayaran siswa.</h2><p>Validasi dan penolakan bukti dilakukan Super Admin. Rekap ini mengikuti keputusan yang tersimpan.</p></div><a class="dpe-dashboard-button dpe-dashboard-button--outline" href="{{ route(auth()->user()->role_code.'.dashboard') }}"><x-dashboard.icon name="back" />Kembali ke dashboard</a></section>
+        <section class="dpe-dashboard-page-header">
+            <div class="dpe-dashboard-page-header__copy">
+                <p class="dpe-dashboard-kicker">Laporan &amp; Keuangan</p>
+                <h2>Rekap pembayaran siswa</h2>
+            </div>
+            <a class="dpe-dashboard-button dpe-dashboard-button--outline" href="{{ route(auth()->user()->role_code.'.dashboard') }}">
+                <x-dashboard.icon name="back" />Kembali ke dashboard
+            </a>
+        </section>
         <article class="dpe-dashboard-card"><div class="dpe-dashboard-card__body"><form method="GET" action="{{ route('admin.payments.index') }}" class="dpe-settings-filters">
             <div class="dpe-dashboard-field"><label for="branch-payment-month">Bulan pembayaran</label><input id="branch-payment-month" name="month" type="month" min="2000-01" max="2100-12" value="{{ $filters['month'] }}" required></div>
             <div class="dpe-dashboard-field"><label for="branch-payment-branch">Cabang</label><select id="branch-payment-branch" name="branch_id"><option value="">Semua cabang dalam akses</option>@foreach ($branches as $branch)<option value="{{ $branch->id }}" @selected($filters['branch_id'] === $branch->id)>{{ $branch->name }}</option>@endforeach</select></div>

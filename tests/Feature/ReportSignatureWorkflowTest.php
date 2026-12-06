@@ -65,7 +65,8 @@ class ReportSignatureWorkflowTest extends TestCase
         $this->assertSame(1, $record->revision);
         Storage::disk('local')->assertExists($record->file->storage_key);
         $this->assertStringStartsWith('report-signatures/', $record->file->storage_key);
-        $this->get($this->endpoint('teacher', 'image'))->assertOk()->assertHeader('Content-Type', 'image/png')
+        $this->get($this->endpoint('teacher', 'image'))->assertOk()->assertHeader('Content-Type', 'image/webp')
+            ->assertHeader('Content-Disposition', 'inline; filename="tanda-tangan.webp"')
             ->assertHeader('X-Content-Type-Options', 'nosniff')->assertHeader('Cache-Control', 'max-age=0, no-store, private');
     }
 
@@ -80,7 +81,7 @@ class ReportSignatureWorkflowTest extends TestCase
         $record = $this->uploadSignature('manager', UploadedFile::fake()->image('manager.jpg', 500, 150));
         $this->assertNull($record->teacher_id);
         $this->assertSame(config('report-pdf.defaults.manager_name'), $record->signer_name);
-        $this->get($this->endpoint('manager', 'image'))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->get($this->endpoint('manager', 'image'))->assertOk()->assertHeader('Content-Type', 'image/webp');
     }
 
     #[DataProvider('wrongRoles')]

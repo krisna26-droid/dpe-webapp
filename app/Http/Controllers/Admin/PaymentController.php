@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\MonthlyCharge;
 use App\Models\PaymentProof;
 use App\Services\BranchPaymentService;
+use App\Services\MonthlyChargeStudentFilterService;
 use App\Services\OperationalExportPdfWriter;
 use App\Services\OperationalExportXlsxWriter;
+use App\Services\PaymentReviewListService;
 use App\Services\PortalPaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -41,16 +43,21 @@ class PaymentController extends Controller
             'Content-Disposition' => 'inline; filename="Bukti-Pembayaran-'.$proof->id.'.'.['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$proof->imageFile->mime_type].'"']);
     }
 
-    public function reviewShow(Request $request, PaymentProof $paymentProof, BranchPaymentService $payments)
+    public function reviewShow(Request $request, PaymentProof $paymentProof, BranchPaymentService $payments,
+        PaymentReviewListService $reviews, MonthlyChargeStudentFilterService $teachers)
     {
-        return view('admin.payments.review', $payments->reviewDetail($request->user(), $paymentProof->id));
+        $detail = $payments->reviewDetail($request->user(), $paymentProof->id);
+        $detail['teacherNames'] = $teachers->teacherNamesForCharge($detail['proof']->charge);
+
+        return view('admin.payments.review', $detail + $reviews->navigation($request, $paymentProof));
     }
 
-    public function review(Request $request, PaymentProof $paymentProof, BranchPaymentService $payments): RedirectResponse
+    public function review(Request $request, PaymentProof $paymentProof, BranchPaymentService $payments, PaymentReviewListService $reviews): RedirectResponse
     {
         $payments->review($request->user(), $paymentProof->id, $request->all());
 
-        return redirect()->route('admin.payments.review.show', $paymentProof)->with('success', 'Keputusan pembayaran siswa cabang berhasil disimpan.');
+        return redirect()->route('admin.payments.review.show', [$paymentProof] + $reviews->detailQuery($request))
+            ->with('success', 'Keputusan pembayaran siswa cabang berhasil disimpan.');
     }
 
     public function download(Request $request, string $format, BranchPaymentService $payments,

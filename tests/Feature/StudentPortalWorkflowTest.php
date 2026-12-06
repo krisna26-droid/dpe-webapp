@@ -202,7 +202,7 @@ class StudentPortalWorkflowTest extends TestCase
         $this->assertNull($proof->reviewed_by_user_id);
         $this->assertSame($this->parent->id, StudentPortalEvent::first()->actor_user_id);
         Storage::disk('local')->assertExists($proof->imageFile->storage_key);
-        $this->get(route('student.payments.image', $proof))->assertOk()->assertHeader('Content-Type', 'image/png')->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->get(route('student.payments.image', $proof))->assertOk()->assertHeader('Content-Type', 'image/webp')->assertHeader('X-Content-Type-Options', 'nosniff');
         $this->assertStringContainsString('no-store', $this->get(route('student.payments.show', $charge))->headers->get('Cache-Control'));
         $this->get(route('student.payments.show', $charge))->assertDontSee($proof->imageFile->storage_key)->assertDontSee('type="file"', false);
     }

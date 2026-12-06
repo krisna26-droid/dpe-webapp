@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Branch;
-use App\Models\FileAsset;
 use App\Models\MonthlyCharge;
 use App\Models\PaymentProof;
 use App\Models\Student;
@@ -21,6 +20,8 @@ use Throwable;
 class PortalPaymentService
 {
     public const LABELS = ['empty' => 'Belum Unggah Bukti', 'pending' => 'Menunggu Validasi', 'approved' => 'Tervalidasi', 'rejected' => 'Ditolak', 'ambiguous' => 'Perlu Pemeriksaan Admin'];
+
+    public function __construct(private FileAssetService $files) {}
 
     public function actor(User $actor, string $role): User
     {
@@ -121,10 +122,9 @@ class PortalPaymentService
         if (! $image instanceof UploadedFile || ! $dimensions || $dimensions[0] * $dimensions[1] > 20000000) {
             throw ValidationException::withMessages(['image' => 'Gunakan gambar JPG, PNG, atau WEBP maksimal 5 MB dan 20 megapiksel.']);
         }
-        $bytes = file_get_contents($image->getRealPath());
         $writtenKey = null;
         try {
-            return DB::transaction(function () use ($actor, $charge, $data, $image, $bytes, &$writtenKey) {
+            return DB::transaction(function () use ($actor, $charge, $data, $image, &$writtenKey) {
                 $actor = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
                 $this->actor($actor, 'student');
                 $student = Student::where('portal_user_id', $actor->id)->lockForUpdate()->firstOrFail();
@@ -134,15 +134,8 @@ class PortalPaymentService
                 if ($student->status !== 'active' || ! $this->state($charge)['can_upload']) {
                     throw ValidationException::withMessages(['image' => 'Bukti belum dapat diunggah. Periksa status siswa dan pembayaran pada halaman terbaru.']);
                 }
-                $id = (string) Str::uuid();
-                $mime = $image->getMimeType();
-                $extension = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$mime];
-                $writtenKey = 'payment-proofs/'.$id.'.'.$extension;
-                if (! Storage::disk('local')->put($writtenKey, $bytes)) {
-                    throw ValidationException::withMessages(['image' => 'Bukti belum dapat disimpan. Coba kembali setelah penyimpanan tersedia.']);
-                }
-                $asset = FileAsset::create(['id' => $id, 'storage_key' => $writtenKey, 'original_name' => basename(str_replace('\\', '/', $image->getClientOriginalName())),
-                    'mime_type' => $mime, 'size_bytes' => strlen($bytes), 'sha256_hex' => hash('sha256', $bytes)]);
+                $asset = $this->files->store($image, 'payment-proofs', 'image', 5 * 1024 * 1024);
+                $writtenKey = $asset->storage_key;
                 $proof = PaymentProof::create(['id' => (string) Str::uuid7(), 'charge_id' => $charge->id, 'image_file_id' => $asset->id,
                     'uploaded_by_user_id' => $actor->id, 'submitted_at' => now(), 'status' => 'pending']);
                 $this->event($actor, 'payment_uploaded', $charge, $proof, null, $proof->getAttributes());

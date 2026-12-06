@@ -112,11 +112,6 @@ class ReportSignatureService
         ], ['signature_file.max' => 'Ukuran tanda tangan maksimal 512 KB.',
             'signature_file.dimensions' => 'Ukuran gambar maksimal 2000 x 2000 piksel.',
             'signature_file.mimes' => 'Gunakan gambar PNG atau JPG.', 'signature_file.extensions' => 'Nama berkas harus berakhiran PNG, JPG atau JPEG.'])->validate();
-        $image = @imagecreatefromstring(file_get_contents($upload->getRealPath()));
-        if ($image === false) {
-            throw ValidationException::withMessages(['signature_file' => 'Gambar tanda tangan rusak atau tidak dapat dibaca.']);
-        }
-        imagedestroy($image);
         $written = [];
         $retainedId = null;
         try {
@@ -126,7 +121,7 @@ class ReportSignatureService
                 if (! hash_equals($this->version($context, $current), $valid['signature_version'])) {
                     throw ValidationException::withMessages(['signature_version' => 'Tanda tangan atau nama penandatangan berubah. Muat halaman terbaru sebelum mengunggah.']);
                 }
-                $file = $this->files->store($upload, 'report-signatures');
+                $file = $this->files->store($upload, 'report-signatures', 'signature_file', self::MAX_BYTES);
                 $written[] = $file;
 
                 return ReportSignature::create(['id' => (string) Str::uuid(), 'owner_key' => $context['key'],
@@ -147,8 +142,8 @@ class ReportSignatureService
 
     private function verifiedBytes(?FileAsset $file): ?string
     {
-        if (! $file || ! preg_match('#^report-signatures/[a-f0-9-]{36}\.(png|jpe?g)$#iD', $file->storage_key)
-            || ! in_array($file->mime_type, ['image/png', 'image/jpeg'], true) || $file->size_bytes > self::MAX_BYTES) { return null; }
+        if (! $file || ! preg_match('#^report-signatures/[a-f0-9-]{36}\.(png|jpe?g|webp)$#iD', $file->storage_key)
+            || ! in_array($file->mime_type, ['image/png', 'image/jpeg', 'image/webp'], true) || $file->size_bytes > self::MAX_BYTES) { return null; }
         $disk = Storage::disk('local');
         if (! $disk->exists($file->storage_key) || $disk->size($file->storage_key) > self::MAX_BYTES) { return null; }
         $bytes = $disk->get($file->storage_key);
@@ -195,7 +190,7 @@ class ReportSignatureService
         $uri = $signature['data_uri'] ?? null;
         if (($signature['teacher_id'] ?? null) !== $teacherId || ($signature['signer_name'] ?? null) !== $name
             || ! is_string($uri) || strlen($uri) > 700000
-            || ! preg_match('#^data:(image/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$#D', $uri, $match)) { return false; }
+            || ! preg_match('#^data:(image/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$#D', $uri, $match)) { return false; }
         $bytes = base64_decode($match[2], true);
         if ($bytes === false || strlen($bytes) > self::MAX_BYTES || ! is_string($signature['sha256'] ?? null)
             || ! hash_equals($signature['sha256'], hash('sha256', $bytes))) { return false; }

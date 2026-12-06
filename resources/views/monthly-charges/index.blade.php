@@ -7,6 +7,7 @@
 @section('content')
     @php
         $routePrefix = auth()->user()->role_code === 'admin' ? 'admin' : 'superadmin';
+        $chargeList = array_filter($filters, fn ($value) => $value !== '') + ['page' => $students->currentPage()];
     @endphp
     <section class="dpe-dashboard-page-header">
         <div class="dpe-dashboard-page-header__copy">
@@ -36,7 +37,8 @@
         </header>
 
         <div class="dpe-dashboard-card__body">
-            <form method="GET" action="{{ route($routePrefix.'.monthly-charges.index') }}" class="dpe-operations-filter">
+            <form method="GET" action="{{ route($routePrefix.'.monthly-charges.index') }}" class="dpe-operations-filter"
+                data-teacher-options-url="{{ route($routePrefix.'.monthly-charges.teacher-options') }}">
                 <div class="dpe-dashboard-field">
                     <label for="monthly-charge-month">Bulan tagihan</label>
                     <input id="monthly-charge-month" name="month" type="month" value="{{ $filters['month'] }}" required>
@@ -60,6 +62,7 @@
                             <option value="{{ $teacher->id }}" @selected($filters['teacher_filter_id'] === $teacher->id)>{{ $teacher->user->full_name }}</option>
                         @endforeach
                     </select>
+                    <small data-teacher-options-status role="status" hidden>Daftar guru belum dapat dimuat. Pilih cabang atau bulan kembali.</small>
                 </div>
                 <div class="dpe-dashboard-field">
                     <label for="monthly-charge-student">Nama siswa</label>
@@ -90,7 +93,7 @@
                 icon="wallet"
             />
         @else
-            <div class="dpe-dashboard-table-wrap">
+            <div class="dpe-dashboard-table-wrap" data-list-position="charge_list" data-scroll-fragment="monthly-charge-scroll-">
                 <table class="dpe-dashboard-table">
                     <thead>
                         <tr>
@@ -108,6 +111,7 @@
                         @foreach ($students as $student)
                             @forelse ($student->monthlyCharges as $monthlyCharge)
                                 @php
+                                    $detailUrl = route($routePrefix.'.monthly-charges.show', [$monthlyCharge, 'charge_list' => $chargeList]);
                                     $proofs = $monthlyCharge->paymentProofs;
                                     $approvedProof = $proofs->firstWhere('status', 'approved');
                                     $latestProof = $proofs->first();
@@ -128,9 +132,9 @@
                                         $statusClass = 'dpe-dashboard-badge--danger';
                                     }
                                 @endphp
-                                <tr>
+                                <tr id="monthly-charge-{{ $monthlyCharge->id }}">
                                     <td>
-                                        <a href="{{ route($routePrefix.'.monthly-charges.show', $monthlyCharge) }}">
+                                        <a href="{{ $detailUrl }}" data-list-detail>
                                             <strong>{{ $monthlyCharge->charge_month?->format('M Y') ?: '—' }}</strong>
                                         </a>
                                     </td>
@@ -141,7 +145,7 @@
                                     <td><span class="dpe-dashboard-badge dpe-dashboard-badge--success">Sudah dibuat</span></td>
                                     <td><span class="dpe-dashboard-badge {{ $statusClass }}">{{ $statusLabel }}</span></td>
                                     <td>
-                                        <a class="dpe-dashboard-button dpe-dashboard-button--soft" href="{{ route($routePrefix.'.monthly-charges.show', $monthlyCharge) }}">Detail</a>
+                                        <a class="dpe-dashboard-button dpe-dashboard-button--soft" href="{{ $detailUrl }}" data-list-detail>Detail</a>
                                     </td>
                                 </tr>
                             @empty
@@ -164,3 +168,8 @@
         <x-dashboard.pagination :paginator="$students" />
     </article>
 @endsection
+
+@push('scripts')
+    <script src="{{ asset('assets/dpe/list-position.js') }}?v={{ filemtime(public_path('assets/dpe/list-position.js')) }}" defer></script>
+    <script src="{{ asset('assets/dpe/payment-teacher-filter.js') }}?v={{ filemtime(public_path('assets/dpe/payment-teacher-filter.js')) }}" defer></script>
+@endpush

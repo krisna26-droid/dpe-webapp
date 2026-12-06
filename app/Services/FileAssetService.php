@@ -12,12 +12,18 @@ use Throwable;
 
 class FileAssetService
 {
+    public function __construct(private ImageWebpService $images) {}
+
     public function store(
         UploadedFile $file,
-        string $directory
+        string $directory,
+        string $imageField = 'photo',
+        int $maxImageBytes = 8 * 1024 * 1024,
     ): FileAsset {
         $uuid = (string) Str::uuid();
-        $extension = $file->getClientOriginalExtension();
+        $mime = $file->getMimeType();
+        $webp = str_starts_with((string) $mime, 'image/') ? $this->images->encode($file, $imageField, $maxImageBytes) : null;
+        $extension = $webp !== null ? 'webp' : $file->getClientOriginalExtension();
 
         $storageKey = $directory
             .'/'
@@ -27,29 +33,20 @@ class FileAssetService
 
         $disk = Storage::disk('local');
 
-        $storedPath = $disk->putFileAs(
-            $directory,
-            $file,
-            basename($storageKey)
-        );
-
-        if ($storedPath === false) {
-            throw new RuntimeException(
-                'File gagal disimpan ke storage.'
-            );
-        }
-
         try {
+            $stored = $webp !== null ? $disk->put($storageKey, $webp)
+                : $disk->putFileAs($directory, $file, basename($storageKey));
+            if ($stored === false) {
+                throw new RuntimeException('File gagal disimpan ke storage.');
+            }
+
             return FileAsset::create([
                 'id' => $uuid,
                 'storage_key' => $storageKey,
                 'original_name' => $file->getClientOriginalName(),
-                'mime_type' => $file->getMimeType(),
-                'size_bytes' => $file->getSize(),
-                'sha256_hex' => hash_file(
-                    'sha256',
-                    $file->getRealPath()
-                ),
+                'mime_type' => $webp !== null ? ImageWebpService::MIME : $mime,
+                'size_bytes' => $webp !== null ? strlen($webp) : $file->getSize(),
+                'sha256_hex' => $webp !== null ? hash('sha256', $webp) : hash_file('sha256', $file->getRealPath()),
             ]);
         } catch (Throwable $exception) {
             // Jika metadata gagal dibuat, bersihkan file fisik.

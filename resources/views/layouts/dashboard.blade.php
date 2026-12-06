@@ -78,6 +78,7 @@
                     ['label' => 'Laporan Bulanan', 'icon' => 'report', 'route' => 'superadmin.monthly-reports.index', 'active' => ['superadmin.monthly-reports.*', 'admin.monthly-reports.*']],
                     ['label' => 'Tagihan Bulanan', 'icon' => 'wallet', 'route' => 'superadmin.monthly-charges.index', 'active' => ['superadmin.monthly-charges.*']],
                     ['label' => 'Review Pembayaran', 'icon' => 'wallet', 'route' => 'superadmin.payment-review.index', 'active' => ['superadmin.payment-review.*']],
+                    ['label' => 'Rekap Pembayaran', 'icon' => 'report', 'route' => 'admin.payments.index', 'active' => ['admin.payments.*']],
                     ['label' => 'Rapor Tiga Bulan', 'icon' => 'report', 'route' => 'superadmin.quarterly-reports.index', 'active' => ['superadmin.quarterly-reports.*', 'superadmin.report-template.*', 'admin.quarterly-reports.*']],
                 ],
             ],
@@ -119,7 +120,8 @@
                     ['label' => 'Pantau Laporan Bulanan', 'icon' => 'report', 'route' => 'admin.monthly-reports.index', 'active' => ['admin.monthly-reports.*']],
                     ['label' => 'Pantau Rapor Tiga Bulan', 'icon' => 'report', 'route' => 'admin.quarterly-reports.index', 'active' => ['admin.quarterly-reports.*']],
                     ['label' => 'Tagihan Bulanan', 'icon' => 'wallet', 'route' => 'admin.monthly-charges.index', 'active' => ['admin.monthly-charges.*']],
-                    ['label' => 'Pembayaran', 'icon' => 'wallet', 'route' => 'admin.payments.index', 'active' => ['admin.payments.*']],
+                    ['label' => 'Review Pembayaran', 'icon' => 'wallet', 'route' => 'admin.payment-review.index', 'active' => ['admin.payment-review.*', 'admin.payments.review.*']],
+                    ['label' => 'Rekap Pembayaran', 'icon' => 'report', 'route' => 'admin.payments.index', 'active' => ['admin.payments.index', 'admin.payments.show']],
                 ],
             ],
             [

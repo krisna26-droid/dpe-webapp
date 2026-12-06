@@ -248,9 +248,9 @@ class WebsiteContentWorkflowTest extends TestCase
         $this->save('home.hero', ['image' => UploadedFile::fake()->image('kegiatan.jpg', 160, 100)]);
         $fileId = WebsiteContentDraft::first()->payload['image_file_id'];
         $this->get('/gambar-publik/'.$fileId)->assertNotFound();
-        $this->get(route('superadmin.website.image', $fileId))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->get(route('superadmin.website.image', $fileId))->assertOk()->assertHeader('Content-Type', 'image/webp');
         $this->publish('home.hero');
-        $this->get('/gambar-publik/'.$fileId)->assertOk();
+        $this->get('/gambar-publik/'.$fileId)->assertOk()->assertHeader('Content-Type', 'image/webp');
         $this->save('home.hero', ['remove_image' => true]);
         $this->get('/gambar-publik/'.$fileId)->assertOk();
         $this->publish('home.hero');

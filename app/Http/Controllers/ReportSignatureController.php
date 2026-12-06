@@ -43,9 +43,10 @@ class ReportSignatureController extends Controller
     private function image(Request $request, string $scope): Response
     {
         $image = $this->signatures->image($request->user(), $scope);
+        $extension = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'][$image['mime']];
 
         return response($image['bytes'], 200, ['Content-Type' => $image['mime'],
-            'Content-Disposition' => 'inline; filename="tanda-tangan.'.($image['mime'] === 'image/png' ? 'png' : 'jpg').'"',
+            'Content-Disposition' => 'inline; filename="tanda-tangan.'.$extension.'"',
             'Cache-Control' => 'private, no-store, max-age=0', 'X-Content-Type-Options' => 'nosniff']);
     }
 }

@@ -176,9 +176,10 @@ class StudentServiceTest extends TestCase
         );
 
         $this->assertSame(
-            'image/jpeg',
+            'image/webp',
             $fileAsset->mime_type
         );
+        $this->assertStringEndsWith('.webp', $fileAsset->storage_key);
 
         $this->assertGreaterThan(
             0,

@@ -38,6 +38,7 @@ use App\Http\Controllers\SuperAdmin\DashboardController as SuperAdminDashboardCo
 use App\Http\Controllers\SuperAdmin\GuardianController;
 use App\Http\Controllers\SuperAdmin\LessonSessionController;
 use App\Http\Controllers\SuperAdmin\PaymentReviewController;
+use App\Http\Controllers\PaymentReviewQueueController;
 use App\Http\Controllers\SuperAdmin\ProgramController;
 use App\Http\Controllers\SuperAdmin\StudentController as SuperAdminStudentController;
 use App\Http\Controllers\SuperAdmin\StudentEnrollmentController;
@@ -122,7 +123,12 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/branch-settings/{branch}/edit', [\App\Http\Controllers\Admin\BranchSettingsController::class, 'edit'])->name('branch-settings.edit');
         Route::put('/branch-settings/{branch}', [\App\Http\Controllers\Admin\BranchSettingsController::class, 'update'])->name('branch-settings.update');
         Route::get('/payments', [\App\Http\Controllers\Admin\PaymentController::class, 'index'])->name('payments.index');
+        Route::get('/payment-review', PaymentReviewQueueController::class)->middleware('role:admin')->name('payment-review.index');
+        Route::get('/payment-review/teacher-options', [PaymentReviewQueueController::class, 'teacherOptions'])
+            ->middleware('role:admin')->name('payment-review.teacher-options');
         Route::resource('monthly-charges', \App\Http\Controllers\Admin\MonthlyChargeController::class)->middleware('role:admin');
+        Route::get('/monthly-charge-teacher-options', [\App\Http\Controllers\Admin\MonthlyChargeController::class, 'teacherOptions'])
+            ->middleware('role:admin')->name('monthly-charges.teacher-options');
         Route::get('/monthly-charge-student-options', [\App\Http\Controllers\Admin\MonthlyChargeController::class, 'studentOptions'])
             ->middleware('role:admin')->name('monthly-charges.student-options');
         Route::get('/payments/export/{format}', [\App\Http\Controllers\Admin\PaymentController::class, 'download'])->whereIn('format', ['xlsx', 'pdf'])->name('payments.download');
@@ -313,6 +319,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
             );
             Route::get('/monthly-charge-student-options', [MonthlyChargeController::class, 'studentOptions'])
                 ->name('monthly-charges.student-options');
+            Route::get('/monthly-charge-teacher-options', [MonthlyChargeController::class, 'teacherOptions'])
+                ->middleware(PrivatePortalResponse::class)->name('monthly-charges.teacher-options');
 
             Route::post(
                 '/payment-proofs',
@@ -800,7 +808,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
 
     Route::prefix('superadmin/payment-review')->name('superadmin.payment-review.')
         ->middleware(['role:superadmin', PrivatePortalResponse::class])->group(function () {
-            Route::get('/', [PaymentReviewController::class, 'index'])->name('index');
+            Route::get('/', PaymentReviewQueueController::class)->name('index');
+            Route::get('/teacher-options', [PaymentReviewQueueController::class, 'teacherOptions'])->name('teacher-options');
             Route::get('/{paymentProof}', [PaymentReviewController::class, 'show'])->name('show');
             Route::get('/{paymentProof}/image', [PaymentReviewController::class, 'image'])->name('image');
             Route::post('/{paymentProof}/review', [PaymentReviewController::class, 'review'])->name('review');

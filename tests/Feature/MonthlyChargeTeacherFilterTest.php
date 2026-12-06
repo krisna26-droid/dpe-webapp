@@ -373,6 +373,75 @@ class MonthlyChargeTeacherFilterTest extends TestCase
         $this->assertDatabaseCount('monthly_charges', 1);
     }
 
+    #[DataProvider('roles')]
+    public function test_charge_detail_carries_applied_filters_page_and_scroll_position(string $role): void
+    {
+        for ($i = 1; $i <= 16; $i++) {
+            $student = $this->student(sprintf('Siswa Uji Posisi %02d', $i));
+            $this->assign($student, $this->teacherA);
+            $lastCharge = $this->recordCharge($student, $this->branch, '2026-10-31');
+        }
+
+        $filters = ['month' => '2026-10', 'q' => 'Uji Posisi', 'teacher_filter_id' => $this->teacherA->id, 'charge_status' => 'created'];
+        if ($role === 'superadmin') {
+            $filters['branch_id'] = $this->branch->id;
+        }
+        $filters['page'] = 2;
+        $index = route($role.'.monthly-charges.index', $filters);
+        $detailRoute = $role.'.monthly-charges.show';
+
+        $this->actingAs($this->$role)->get($index)->assertOk()
+            ->assertSee(route($detailRoute, [$lastCharge, 'charge_list' => $filters]))
+            ->assertSee('id="monthly-charge-'.$lastCharge->id.'"', false);
+        $this->get(route($detailRoute, [$lastCharge, 'charge_list' => $filters + ['scroll_y' => 1428]]))
+            ->assertOk()->assertViewHas('returnUrl', $index.'#monthly-charge-scroll-1428')
+            ->assertViewHas('teacherNames', ['Guru A']);
+        $this->get(route($detailRoute, [$lastCharge, 'charge_list' => $filters]))->assertOk()
+            ->assertViewHas('returnUrl', $index.'#monthly-charge-'.$lastCharge->id);
+        $this->get(route($detailRoute, [$lastCharge, 'charge_list' => ['page' => 'invalid', 'q' => 'https://example.test']]))
+            ->assertOk()->assertViewHas('returnUrl', route($role.'.monthly-charges.index'));
+    }
+
+    #[DataProvider('roles')]
+    public function test_detail_shows_the_report_owner_for_the_charge_month(string $role): void
+    {
+        StudentTeacherAssignment::where('student_id', $this->shared->id)->where('teacher_id', $this->teacherA->id)
+            ->update(['is_report_owner' => true, 'ends_on' => '2026-10-31']);
+        StudentTeacherAssignment::where('student_id', $this->shared->id)->where('teacher_id', $this->teacherB->id)
+            ->update(['is_report_owner' => true, 'starts_on' => '2026-11-01']);
+        $old = $this->recordCharge($this->shared, $this->branch, '2026-10-31');
+        $current = $this->recordCharge($this->shared, $this->branch, '2026-11-01');
+        $unassigned = $this->recordCharge($this->unassigned, $this->branch, '2026-11-01');
+        $detail = $role.'.monthly-charges.show';
+
+        $this->actingAs($this->$role)->get(route($detail, $old))->assertOk()
+            ->assertSee('Guru pengampu')->assertViewHas('teacherNames', ['Guru A']);
+        $this->get(route($detail, $current))->assertOk()->assertViewHas('teacherNames', ['Guru B']);
+        $this->get(route($detail, $unassigned))->assertOk()->assertSee('Guru belum ditetapkan');
+    }
+
+    public function test_detail_uses_the_regular_session_teacher_when_there_is_no_other_assignment(): void
+    {
+        foreach ([[$this->teacherA, 10], [$this->teacherB, 11]] as [$teacher, $day]) {
+            $session = LessonSession::create([
+                'id' => (string) Str::uuid(), 'branch_id' => $this->branch->id, 'program_id' => $this->program->id,
+                'teacher_id' => $teacher->id, 'planned_start_at' => '2026-11-'.$day.' 10:00:00',
+                'planned_end_at' => '2026-11-'.$day.' 11:00:00', 'status' => 'completed',
+            ]);
+            SessionStudent::create(['session_id' => $session->id, 'student_id' => $this->unassigned->id, 'attendance_status' => 'present']);
+            if ($teacher->is($this->teacherB)) {
+                StudentAttendanceAudit::create([
+                    'session_id' => $session->id, 'student_id' => $this->unassigned->id, 'actor_user_id' => $teacher->user_id,
+                    'event_type' => 'makeup_participant_added', 'happened_at' => now(),
+                ]);
+            }
+        }
+        $charge = $this->recordCharge($this->unassigned, $this->branch, '2026-11-01');
+
+        $this->actingAs($this->admin)->get(route('admin.monthly-charges.show', $charge))->assertOk()
+            ->assertViewHas('teacherNames', ['Guru A']);
+    }
+
     public function test_created_list_keeps_all_legacy_charges_for_a_deleted_student(): void
     {
         $first = $this->recordCharge($this->studentA, $this->branch, '2026-10-01');
@@ -386,6 +455,29 @@ class MonthlyChargeTeacherFilterTest extends TestCase
             ->assertSee($this->studentA->full_name)
             ->assertSee(route('superadmin.monthly-charges.show', $first), false)
             ->assertSee(route('superadmin.monthly-charges.show', $second), false);
+    }
+
+    #[DataProvider('roles')]
+    public function test_teacher_dropdowns_offer_teachers_for_the_visible_branch(string $role): void
+    {
+        $this->actingAs($role === 'admin' ? $this->admin : $this->superadmin);
+        $filters = ['branch_id' => $this->branch->id, 'month' => '2026-11'];
+        foreach (['monthly-charges.teacher-options', 'payment-review.teacher-options'] as $endpoint) {
+            $this->getJson(route($role.'.'.$endpoint, $filters))->assertOk()
+                ->assertJsonPath('teachers.*.id', [$this->teacherA->id, $this->teacherB->id]);
+        }
+
+        $foreignFilters = ['branch_id' => $this->foreign->id, 'month' => '2026-11'];
+        if ($role === 'admin') {
+            $this->getJson(route('admin.payment-review.teacher-options', $foreignFilters))->assertForbidden();
+            $this->getJson(route('admin.monthly-charges.teacher-options', $foreignFilters))->assertOk()
+                ->assertJsonPath('teachers.*.id', [$this->teacherA->id, $this->teacherB->id]);
+        } else {
+            foreach (['monthly-charges.teacher-options', 'payment-review.teacher-options'] as $endpoint) {
+                $this->getJson(route('superadmin.'.$endpoint, $foreignFilters))->assertOk()
+                    ->assertJsonPath('teachers.*.id', [$this->teacherA->id, $this->foreignTeacher->id]);
+            }
+        }
     }
 
     public function test_options_endpoint_rejects_unprivileged_roles_and_invalid_inputs(): void

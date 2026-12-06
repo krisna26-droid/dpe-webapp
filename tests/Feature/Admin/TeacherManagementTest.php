@@ -13,6 +13,7 @@ use Tests\TestCase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use App\Services\FileAssetService;
+use App\Services\ImageWebpService;
 use Illuminate\Support\Facades\Log;
 use Mockery;
 
@@ -739,7 +740,8 @@ class TeacherManagementTest extends TestCase
             ->update(['photo_file_id' => $oldPhotoId]);
 
         $fileAssetService = Mockery::mock(
-            FileAssetService::class
+            FileAssetService::class,
+            [$this->app->make(ImageWebpService::class)],
         )->makePartial();
 
         $fileAssetService->shouldReceive('delete')

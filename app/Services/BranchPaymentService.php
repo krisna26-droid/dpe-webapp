@@ -172,7 +172,7 @@ class BranchPaymentService
         return compact('actor', 'branches', 'filters', 'rows', 'summary', 'snapshot') + ['total' => count($rows),
             'columns' => array_map(fn ($f) => ['key' => $f[0], 'label' => $f[1], 'width' => $f[2], 'type' => $f[3]], $fields),
             'title' => 'Rekap pembayaran cabang', 'generated' => now()->format('d/m/Y H:i:s'),
-            'description' => 'Tagihan pada bulan dan cabang sesuai hak akses. Status mengikuti bukti pembayaran dan keputusan Super Admin. Tanggal rekap mengikuti pengaturan cabang; tanggal ini bukan jatuh tempo. Nominal dan jatuh tempo hanya ditampilkan bila tersedia.',
+            'description' => 'Tagihan pada bulan dan cabang sesuai hak akses. Status mengikuti hasil pemeriksaan bukti pembayaran. Tanggal rekap mengikuti pengaturan cabang. Nominal dan jatuh tempo tagihan hanya ditampilkan bila tersedia.',
             'filterLabels' => ['Bulan' => $month->format('m/Y'), 'Cabang' => $filters['branch_id'] !== '' ? $branches->firstWhere('id', $filters['branch_id'])->name : 'Seluruh cabang dalam akses',
                 'Status' => PortalPaymentService::LABELS[$filters['status']] ?? 'Semua status', 'Pencarian siswa' => $filters['q'] !== '' ? $filters['q'] : 'Semua siswa']];
     }
