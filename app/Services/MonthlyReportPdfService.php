@@ -6,6 +6,7 @@ use App\Models\FileAsset;
 use App\Models\MonthlyReport;
 use App\Models\MonthlyReportFile;
 use App\Models\User;
+use App\Support\ReportSkills;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -25,7 +26,8 @@ class MonthlyReportPdfService
         }
         $skills = [];
         $approvedSkills = collect($report->approved_snapshot['public_content']['skills'] ?? [])->keyBy('code');
-        foreach (StudentProgressService::CATEGORIES as $code => $label) {
+        $labels = ReportSkills::forSnapshot($report->approved_snapshot);
+        foreach (array_keys($labels) as $code) {
             $row = $approvedSkills->get($code, []);
             $skills[$code] = ['description' => $row['description'] ?? '', 'score' => $row['trend'] ?? ''];
         }
@@ -42,6 +44,9 @@ class MonthlyReportPdfService
             'parent_message' => $public['parent_message'], 'videos' => $public['videos'], 'attendance' => $data['attendance'],
             'template' => $template, 'signatures' => $this->signatures->snapshot($report->teacher_id,
                 $public['teacher_name'] ?? '', $template['fields']['manager_name'])];
+        if ($labels === ReportSkills::FOUR) {
+            $snapshot['snapshot_version'] = ReportSkills::FOUR_SKILL_SNAPSHOT_VERSION;
+        }
         $this->renderer->validateSnapshot($snapshot);
 
         return $snapshot;

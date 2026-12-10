@@ -82,7 +82,7 @@
         </div></article>
     @endif
     <div class="dpe-monthly-public {{ $action ? 'dpe-monthly-after-confirm' : '' }}" data-monthly-public>
-        <article class="dpe-dashboard-card dpe-progress-spaced"><header class="dpe-dashboard-card__head"><div><h2>Delapan kategori perkembangan</h2><p>{{ $monthlyReport->report_month->locale('id')->translatedFormat('F Y') }} · Ringkasan untuk orang tua</p></div></header><div class="dpe-dashboard-card__body"><div class="dpe-progress-skills">
+        <article class="dpe-dashboard-card dpe-progress-spaced"><header class="dpe-dashboard-card__head"><div><h2>{{ count($public['skills']) }} kategori perkembangan</h2><p>{{ $monthlyReport->report_month->locale('id')->translatedFormat('F Y') }} · Ringkasan untuk orang tua</p></div></header><div class="dpe-dashboard-card__body"><div class="dpe-progress-skills">
             @foreach ($public['skills'] as $skill)<section class="dpe-monthly-skill"><h3>{{ $skill['name'] }}</h3><x-dashboard.status :status="$skill['trend'] ?: 'unrecorded'" :label="$skill['trend'] ?: 'Belum dinilai'" /><p class="dpe-monthly-text">{{ $skill['description'] ?: 'Deskripsi belum diisi.' }}</p></section>@endforeach
         </div></div></article>
         <article class="dpe-dashboard-card dpe-progress-spaced"><header class="dpe-dashboard-card__head"><div><h2>Ringkasan, Challenges, dan pesan</h2><p>Isian ini terpisah dari catatan internal petugas.</p></div></header><div class="dpe-dashboard-card__body dpe-monthly-sections">@foreach (array_slice(\App\Services\StudentProgressService::CONTENT, 0, 3, true) as $field => $label)<section><h3>{{ $label }}</h3><p class="dpe-monthly-text">{{ $public[$field] ?: 'Belum diisi.' }}</p></section>@endforeach</div></article>

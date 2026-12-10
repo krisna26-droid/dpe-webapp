@@ -2,15 +2,16 @@
 
 namespace App\Services;
 
+use App\Support\ReportSkills;
 use Carbon\CarbonImmutable;
 use Dompdf\FontMetrics;
 use Illuminate\Validation\ValidationException;
 
 class MonthlyReportPdfRenderer extends QuarterlyReportPdfRenderer
 {
-    protected function skillLabels(): array
+    protected function skillLabels(array $snapshot): array
     {
-        return StudentProgressService::CATEGORIES;
+        return ReportSkills::forSnapshot($snapshot);
     }
 
     protected function isMonthly(): bool
@@ -32,7 +33,7 @@ class MonthlyReportPdfRenderer extends QuarterlyReportPdfRenderer
             || ($snapshot['report_kind'] ?? null) !== 'monthly') {
             $errors['period'] = 'Periode PDF harus sesuai satu bulan laporan.';
         }
-        foreach ($this->skillLabels() as $code => $label) {
+        foreach ($this->skillLabels($snapshot) as $code => $label) {
             $skill = $snapshot['skills'][$code] ?? null;
             if (! is_array($skill) || ! in_array($skill['score'] ?? null, StudentProgressService::TRENDS, true)
                 || ! is_string($skill['description'] ?? null) || blank($skill['description']) || mb_strlen($skill['description']) > 4000) {

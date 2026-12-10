@@ -5,15 +5,16 @@ namespace App\Services;
 use App\Models\MonthlyReport;
 use App\Models\QuarterlyReport;
 use App\Models\ReportCycle;
+use App\Support\ReportSkills;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 class QuarterlyReportContentService
 {
-    public const SKILLS = StudentProgressService::CATEGORIES;
+    public const SKILLS = ReportSkills::EIGHT;
 
-    public const LEGACY_SKILLS = ['speaking' => 'Speaking', 'reading' => 'Reading', 'listening' => 'Listening', 'writing' => 'Writing'];
+    public const LEGACY_SKILLS = ReportSkills::FOUR;
 
     public const SNAPSHOT_VERSION = 2;
 
@@ -31,7 +32,7 @@ class QuarterlyReportContentService
         // discard an additional category from an unversioned imported snapshot.
         return ($snapshot['snapshot_version'] ?? 1) >= self::SNAPSHOT_VERSION
             || array_diff(array_keys($skills), array_keys(self::LEGACY_SKILLS)) !== []
-                ? self::SKILLS : self::LEGACY_SKILLS;
+                ? ReportSkills::forSnapshot($snapshot) : self::LEGACY_SKILLS;
     }
 
     public function months(ReportCycle $cycle): array
@@ -90,11 +91,12 @@ class QuarterlyReportContentService
     {
         $report->loadMissing(['cycle.student', 'branch', 'student', 'teacher.user']);
         $errors = $this->cycleErrors($report->cycle);
+        $labels = ReportSkills::forPeriod($report->cycle->start_month);
         $completed = 0;
         if (is_array($report->skills) && array_diff(array_keys($report->skills), array_keys(self::SKILLS)) !== []) {
-            $errors['skills'] = 'Gunakan delapan kategori skill yang tersedia pada formulir.';
+            $errors['skills'] = 'Gunakan kategori penilaian yang tersedia pada formulir.';
         }
-        foreach (self::SKILLS as $code => $label) {
+        foreach ($labels as $code => $label) {
             $row = is_array($report->skills) ? ($report->skills[$code] ?? []) : [];
             if (! is_array($row) || ! in_array($row['score'] ?? null, self::SCORES, true) || ! is_string($row['description'] ?? null) || blank($row['description']) || mb_strlen($row['description']) > 4000) {
                 $errors['skills.'.$code] = $label.': pilih A/B/C dan isi deskripsi (maksimal 4.000 karakter).';
@@ -117,7 +119,7 @@ class QuarterlyReportContentService
             $errors['period_time'] = 'Bulan ketiga periode belum berlangsung. Draf dapat disiapkan, tetapi pengajuan menunggu periode tersebut.';
         }
 
-        return ['ready' => ! $errors, 'errors' => $errors, 'completed' => $completed];
+        return ['ready' => ! $errors, 'errors' => $errors, 'completed' => $completed, 'skillCount' => count($labels)];
     }
 
     public function gate(QuarterlyReport $report): array
@@ -145,14 +147,19 @@ class QuarterlyReportContentService
     {
         $report->loadMissing(['cycle.student', 'student', 'teacher.user', 'branch']);
 
-        return hash('sha256', json_encode([$report->getAttributes(), $report->cycle->getAttributes(),
+        $signatureData = [$report->getAttributes(), $report->cycle->getAttributes(),
             $report->student->only(['full_name', 'began_on']), $report->teacher?->user?->only(['full_name', 'is_active', 'role_code']), $report->teacher?->is_active,
             $report->branch->only(['name', 'timezone_name']),
             $report->status === 'approved' ? null : $this->template->snapshot(),
             $report->status === 'approved' ? null : $this->signatures->snapshot($report->teacher_id,
                 (string) $report->teacher?->user?->full_name, $this->template->settings()['fields']['manager_name']),
             collect($this->sources($report->cycle))->map(fn ($s) => [$s['matches_cycle'], $s['report']?->only(['id', 'cycle_id', 'branch_id', 'teacher_id', 'status', 'approved_at', 'approved_snapshot'])])->all(),
-            $report->events()->orderBy('id')->get(['id', 'event_type', 'occurred_at'])->toArray()], JSON_THROW_ON_ERROR));
+            $report->events()->orderBy('id')->get(['id', 'event_type', 'occurred_at'])->toArray()];
+        if ($report->status !== 'approved' && ReportSkills::forPeriod($report->cycle->start_month) === ReportSkills::FOUR) {
+            $signatureData[] = ReportSkills::FOUR_SKILL_SNAPSHOT_VERSION;
+        }
+
+        return hash('sha256', json_encode($signatureData, JSON_THROW_ON_ERROR));
     }
 
     public function assertSignature(string $current, array $data): void
@@ -166,12 +173,18 @@ class QuarterlyReportContentService
     public function snapshot(QuarterlyReport $report): array
     {
         $report->loadMissing(['student', 'teacher.user', 'cycle', 'branch']);
+        $labels = ReportSkills::forPeriod($report->cycle->start_month);
+        $version = $labels === ReportSkills::FOUR ? ReportSkills::FOUR_SKILL_SNAPSHOT_VERSION : self::SNAPSHOT_VERSION;
+        $skills = $report->skills ?? [];
+        if ($labels === ReportSkills::FOUR) {
+            $skills = array_intersect_key($skills, $labels);
+        }
 
-        return ['snapshot_version' => self::SNAPSHOT_VERSION, 'report_id' => $report->id, 'revision_number' => $report->revision_number,
+        return ['snapshot_version' => $version, 'report_id' => $report->id, 'revision_number' => $report->revision_number,
             'student_id' => $report->student_id, 'student_name' => $report->student->full_name, 'branch_id' => $report->branch_id,
             'teacher_id' => $report->teacher_id, 'teacher_name' => $report->teacher?->user?->full_name,
             'cycle_id' => $report->cycle_id, 'start_month' => $report->cycle->start_month->toDateString(), 'end_month' => $report->cycle->end_month->toDateString(),
-            'skills' => $report->skills ?? [], 'parent_note' => $report->parent_note,
+            'skills' => $skills, 'parent_note' => $report->parent_note,
             'template' => $this->template->snapshot(),
             'signatures' => $this->signatures->snapshot($report->teacher_id, (string) $report->teacher?->user?->full_name,
                 $this->template->settings()['fields']['manager_name']),

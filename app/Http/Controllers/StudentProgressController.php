@@ -10,6 +10,7 @@ use App\Models\Student;
 use App\Models\StudentEnrollment;
 use App\Services\StudentProgressAccessService;
 use App\Services\StudentProgressService;
+use App\Support\ReportSkills;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -53,12 +54,15 @@ class StudentProgressController extends Controller
                 ->whereNotIn('id', $this->access->reports($request->user())->select('id'))->pluck('student_id')->flip()
             : collect();
         $categories = $this->progress->categories();
-        $rows = $students->getCollection()->map(function ($student) use ($categories, $otherOwnerStudents) {
+        $periodLabels = ReportSkills::forPeriod($month);
+        $rows = $students->getCollection()->map(function ($student) use ($categories, $otherOwnerStudents, $periodLabels) {
             $report = $student->monthlyReports->first();
-            $completed = $report ? $categories->filter(fn ($s) => $s && $report->reportSkills->contains(fn ($r) => $r->skill_id === $s->id
+            $labels = $report?->status === 'approved' && is_array($report->approved_snapshot)
+                ? ReportSkills::forSnapshot($report->approved_snapshot) : $periodLabels;
+            $completed = $report ? $categories->only(array_keys($labels))->filter(fn ($s) => $s && $report->reportSkills->contains(fn ($r) => $r->skill_id === $s->id
                 && in_array($r->trend, StudentProgressService::TRENDS, true) && filled($r->description)))->count() : 0;
 
-            return ['student' => $student, 'report' => $report, 'completed' => $completed, 'otherReportOwner' => $otherOwnerStudents->has($student->id),
+            return ['student' => $student, 'report' => $report, 'completed' => $completed, 'skillCount' => count($labels), 'otherReportOwner' => $otherOwnerStudents->has($student->id),
                 'videoCount' => $report ? $this->progress->videoRows($report)->filter(fn ($v) => $this->progress->validVideo($report, $v))->count() : 0,
                 'targetReady' => $report ? $this->progress->targetReady($report) : false];
         });
@@ -107,7 +111,10 @@ class StudentProgressController extends Controller
     {
         $this->access->authorize($request->user(), $monthlyReport);
         $monthlyReport->load(['student', 'branch', 'teacher.user', 'cycle', 'reportSkills']);
-        $categories = $this->progress->categories();
+        $skillLabels = $monthlyReport->status === 'approved' && is_array($monthlyReport->approved_snapshot)
+            ? ReportSkills::forSnapshot($monthlyReport->approved_snapshot)
+            : ReportSkills::forPeriod($monthlyReport->report_month);
+        $categories = $this->progress->categories($skillLabels);
         $videos = $this->progress->videoRows($monthlyReport);
         $videoCount = $videos->filter(fn ($v) => $this->progress->validVideo($monthlyReport, $v))->count();
         $completed = $categories->filter(fn ($s) => $s && $monthlyReport->reportSkills->contains(fn ($r) => $r->skill_id === $s->id
@@ -115,7 +122,7 @@ class StudentProgressController extends Controller
         $history = MonthlyProgressAudit::where('report_id', $monthlyReport->id)->with('actor')->orderByDesc('id')
             ->paginate(10, ['*'], 'history_page')->withQueryString()->fragment('progress-history');
 
-        return view('student-progress.edit', compact('monthlyReport', 'categories', 'videos', 'videoCount', 'completed', 'history')
+        return view('student-progress.edit', compact('monthlyReport', 'skillLabels', 'categories', 'videos', 'videoCount', 'completed', 'history')
             + ['targetReady' => $this->progress->targetReady($monthlyReport), 'expectedSnapshot' => $this->progress->signature($monthlyReport),
                 'blockReason' => $this->progress->blockReason($monthlyReport), 'progress' => $this->progress] + $this->common($request));
     }

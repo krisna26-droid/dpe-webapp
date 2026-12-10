@@ -17,14 +17,14 @@
     @if ($stale)<div class="dpe-progress-notice" role="alert"><x-dashboard.icon name="warning" /><div><p>{{ $errors->first('expected_snapshot') }}</p><a class="dpe-dashboard-button dpe-dashboard-button--outline" href="{{ route($routeBase.'.edit', $monthlyReport) }}">Muat data terbaru</a></div></div>@endif
     @error('skills')<div class="dpe-progress-notice" role="alert"><p>{{ $message }}</p></div>@enderror
     <section class="dpe-dashboard-grid dpe-progress-metrics" aria-label="Ringkasan periode siswa">
-        <x-dashboard.metric-card label="Kategori terisi" :value="$completed.' / 8'" meta="Status dan deskripsi lengkap" icon="book" />
+        <x-dashboard.metric-card label="Kategori terisi" :value="$completed.' / '.count($skillLabels)" meta="Status dan deskripsi lengkap" icon="book" />
         <x-dashboard.metric-card label="Video belajar" :value="$videoCount.($targetReady ? ' / '.$monthlyReport->video_target : ' video')" :meta="$targetReady ? 'Kekurangan video tidak memblokir laporan' : 'Target perlu diperiksa oleh Super Admin'" tone="green" icon="video" />
         <x-dashboard.metric-card label="Status periode" :value="['draft' => 'Draf', 'revision' => 'Revisi', 'submitted' => 'Draf lama', 'approved' => 'Selesai'][$monthlyReport->status] ?? $monthlyReport->status" meta="Sumber penyusunan laporan bulanan" tone="purple" icon="report" />
     </section>
     <form id="student-progress-form" method="POST" action="{{ route($routeBase.'.save', $monthlyReport) }}" class="dpe-dashboard-form dpe-progress-form">@csrf @method('PUT')<input type="hidden" name="expected_snapshot" value="{{ $expectedSnapshot }}">
-        <article class="dpe-dashboard-card"><header class="dpe-dashboard-card__head"><div><h2>Delapan kategori perkembangan</h2><p>Isi status dan deskripsi bersama. Kategori yang belum dinilai boleh dikosongkan dalam draf.</p></div><span class="dpe-dashboard-badge">{{ $completed }} / 8</span></header><div class="dpe-dashboard-card__body">
+        <article class="dpe-dashboard-card"><header class="dpe-dashboard-card__head"><div><h2>Kategori perkembangan</h2><p>Isi status dan deskripsi bersama. Kategori yang belum dinilai boleh dikosongkan dalam draf.</p></div><span class="dpe-dashboard-badge">{{ $completed }} / {{ count($skillLabels) }}</span></header><div class="dpe-dashboard-card__body">
             <div class="dpe-progress-meta"><span><strong>Teacher</strong>{{ $monthlyReport->teacher?->user?->full_name }}</span><span><strong>Mulai les</strong>{{ $monthlyReport->student->began_on->format('d M Y') }}</span><span><strong>Siklus</strong>{{ $monthlyReport->cycle?->start_month?->format('M Y') }} – {{ $monthlyReport->cycle?->end_month?->format('M Y') }}</span></div>
-            <div class="dpe-progress-skills">@foreach (\App\Services\StudentProgressService::CATEGORIES as $code => $label)
+            <div class="dpe-progress-skills">@foreach ($skillLabels as $code => $label)
                 @php($skill = $categories->get($code)) @php($saved = $skill ? $monthlyReport->reportSkills->firstWhere('skill_id', $skill->id) : null)
                 <fieldset class="dpe-progress-skill"><legend><span>{{ $loop->iteration }}</span>{{ $label }}</legend>
                     @if (! $skill || ! $skill->is_active)<p class="dpe-dashboard-field__error">Kategori belum tersedia atau sedang nonaktif. Periksa Kompetensi & Skill.</p>@endif

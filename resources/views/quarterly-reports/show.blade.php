@@ -8,18 +8,18 @@
 @endpush
 @section('content')
 @php($stale = old('expected_snapshot') && old('expected_snapshot') !== $expectedSnapshot)
-@php($previewReady = $readiness['completed'] === count(\App\Services\QuarterlyReportContentService::SKILLS) && filled($report->parent_note))
+@php($previewReady = $readiness['completed'] === $readiness['skillCount'] && filled($report->parent_note))
 @php($currentFile = $files->firstWhere('approval_revision', $report->revision_number))
 <section class="dpe-dashboard-page-header"><div class="dpe-dashboard-page-header__copy"><p class="dpe-dashboard-kicker">Rapor / Revisi {{ $report->revision_number }}</p><h2>{{ $display['student_name'] ?? $report->student->full_name }}</h2><p>{{ $report->cycle->start_month->locale('id')->translatedFormat('F Y') }} – {{ $report->cycle->end_month->locale('id')->translatedFormat('F Y') }} · {{ $report->branch->name }} · {{ $display['teacher_name'] ?? $report->teacher->user->full_name }}</p></div><a class="dpe-dashboard-button dpe-dashboard-button--outline" href="{{ route($routeBase.'.index') }}"><x-dashboard.icon name="back" />Kembali ke Rapor Tiga Bulan</a></section>
 <article class="dpe-dashboard-card dpe-progress-spaced"><header class="dpe-dashboard-card__head"><div><h2>Status rapor final</h2><p>{{ $report->status === 'approved' ? 'PDF memakai isi, identitas, dan template saat rapor diselesaikan.' : 'Lengkapi penilaian dan Note sebelum guru menyelesaikan rapor.' }}</p></div><x-dashboard.status :status="$delivery['code']" :label="$delivery['label']" /></header><div class="dpe-dashboard-card__body">
 @if($report->status === 'approved')<x-dashboard.approval :user="$report->approvedBy" :at="$report->approved_at" :timezone="$report->branch?->timezone_name" />@endif
-@if(in_array($report->status, ['draft','revision'], true) || $report->status === 'submitted')<p><strong>{{ $readiness['completed'] }} / {{ count(\App\Services\QuarterlyReportContentService::SKILLS) }} skill lengkap</strong></p>
+@if(in_array($report->status, ['draft','revision'], true) || $report->status === 'submitted')<p><strong>{{ $readiness['completed'] }} / {{ $readiness['skillCount'] }} skill lengkap</strong></p>
 @if($readiness['errors'])<div class="dpe-final-notice">
 @foreach($readiness['errors'] as $error)<p>{{ $error }}</p>
 @endforeach</div>
 @endif 
 @endif
-@if($legacySkillSnapshot)<div class="dpe-final-notice"><strong>Rapor ini masih memakai format lama (4 skill).</strong><p>Untuk membuat PDF delapan skill, Teacher pemilik perlu memilih Mulai revisi baru, melengkapi delapan penilaian, lalu menyelesaikan kembali rapor.</p></div>@endif
+@if($legacySkillSnapshot)<div class="dpe-final-notice"><strong>Rapor ini masih memakai format lama (4 skill).</strong><p>Teacher pemilik dapat membuka revisi dan melengkapi penilaian sesuai periode.</p></div>@endif
 <div class="dpe-final-notice"><p><strong>Tanda tangan pada {{ $report->status === 'approved' ? 'salinan final' : 'preview saat ini' }}:</strong> Teacher {{ ($display['signatures']['teacher'] ?? null) ? 'tersedia' : 'belum tersedia' }} · Manager {{ ($display['signatures']['manager'] ?? null) ? 'tersedia' : 'belum tersedia' }}.</p>
 <p>{{ $report->status === 'approved' ? 'Untuk memperbarui tanda tangan di rapor, mulai revisi dan selesaikan kembali.' : 'Unggah sebelum menyelesaikan rapor agar tanda tangan masuk PDF. Teacher mengunggah melalui Profil Saya; Super Admin mengunggah tanda tangan Manager melalui Template PDF.' }}</p></div>
 @if(!$action)<div class="dpe-final-actions">
@@ -55,7 +55,7 @@
 @endif</div>
 @endif
 </div></article>
-<article class="dpe-dashboard-card dpe-progress-spaced"><header class="dpe-dashboard-card__head"><div><h2>{{ $legacySkillSnapshot ? 'Empat skill - salinan final lama' : 'Delapan skill' }}</h2><p>A: 90–100 (Very Good) · B: 80–89 (Good) · C: 70–79 (Fair)</p></div></header><div class="dpe-dashboard-table-wrap"><table class="dpe-dashboard-table dpe-final-skills-table"><thead><tr><th>Skill</th><th>Deskripsi</th><th>Skor</th></tr></thead><tbody>
+<article class="dpe-dashboard-card dpe-progress-spaced"><header class="dpe-dashboard-card__head"><div><h2>{{ count($skillLabels) === 4 ? 'Empat skill' : 'Delapan skill' }}{{ $legacySkillSnapshot ? ' - salinan final lama' : '' }}</h2><p>A: 90–100 (Very Good) · B: 80–89 (Good) · C: 70–79 (Fair)</p></div></header><div class="dpe-dashboard-table-wrap"><table class="dpe-dashboard-table dpe-final-skills-table"><thead><tr><th>Skill</th><th>Deskripsi</th><th>Skor</th></tr></thead><tbody>
 @foreach($skillLabels as $code => $label)<tr><td><strong>{{ $label }}</strong></td><td><div class="dpe-final-text">{{ $display['skills'][$code]['description'] ?? 'Belum diisi' }}</div></td><td><strong>{{ $display['skills'][$code]['score'] ?? '—' }}</strong></td></tr>
 @endforeach</tbody></table></div><div class="dpe-dashboard-card__body"><h3>Note untuk orang tua</h3><div class="dpe-final-text">{{ $display['parent_note'] ?? 'Belum diisi' }}</div></div></article>
 <article class="dpe-dashboard-card dpe-progress-spaced"><header class="dpe-dashboard-card__head"><div><h2>Pembayaran tiga bulan</h2><p>Akses orang tua dan pengiriman terbuka setelah guru menyelesaikan rapor dan pembayaran ketiga bulan tervalidasi.</p></div></header><div class="dpe-dashboard-card__body"><div class="dpe-final-source-grid">
