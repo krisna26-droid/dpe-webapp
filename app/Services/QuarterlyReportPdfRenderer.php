@@ -29,7 +29,7 @@ class QuarterlyReportPdfRenderer
         $font = $metrics->getFont('DejaVu Serif');
         $bold = $metrics->getFont('DejaVu Serif', 'bold');
         $rows = [];
-        $skillLabels = $this->isMonthly() ? $this->skillLabels() : QuarterlyReportContentService::snapshotSkillLabels($snapshot);
+        $skillLabels = $this->skillLabels($snapshot);
         $expandedSkills = ! $this->isMonthly() && count($skillLabels) > count(QuarterlyReportContentService::LEGACY_SKILLS);
         foreach ($skillLabels as $code => $label) {
             $chunks = array_chunk($this->wrap($snapshot['skills'][$code]['description'], $this->isMonthly() ? 275 : ($expandedSkills ? 305 : 342), $metrics, $font, 10.4), 10);
@@ -88,7 +88,7 @@ class QuarterlyReportPdfRenderer
     public function validateSnapshot(array $snapshot): void
     {
         $errors = [];
-        $skillLabels = QuarterlyReportContentService::snapshotSkillLabels($snapshot);
+        $skillLabels = $this->skillLabels($snapshot);
         if (! is_array($snapshot['skills'] ?? null) || count($snapshot['skills']) !== count($skillLabels)
             || array_diff(array_keys($snapshot['skills']), array_keys($skillLabels)) !== []) {
             $errors['skills'] = 'Kategori skill pada salinan rapor tidak sesuai format penilaiannya.';
@@ -138,9 +138,9 @@ class QuarterlyReportPdfRenderer
         return $errors;
     }
 
-    protected function skillLabels(): array
+    protected function skillLabels(array $snapshot): array
     {
-        return QuarterlyReportContentService::SKILLS;
+        return QuarterlyReportContentService::snapshotSkillLabels($snapshot);
     }
 
     protected function isMonthly(): bool

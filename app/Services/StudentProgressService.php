@@ -12,6 +12,7 @@ use App\Models\Student;
 use App\Models\StudentEnrollment;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Support\ReportSkills;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
@@ -23,11 +24,7 @@ use Illuminate\Validation\ValidationException;
 
 class StudentProgressService
 {
-    public const CATEGORIES = [
-        'speaking' => 'Speaking', 'listening' => 'Listening', 'reading' => 'Reading', 'writing' => 'Writing',
-        'vocabulary' => 'Vocabulary', 'grammar' => 'Grammar', 'pronunciation' => 'Pronunciation',
-        'confidence_participation' => 'Confidence/Participation',
-    ];
+    public const CATEGORIES = ReportSkills::EIGHT;
 
     public const TRENDS = ['Improving', 'Stable', 'Needs Improvement'];
 
@@ -43,11 +40,11 @@ class StudentProgressService
         return preg_replace('/[^a-z]/', '', strtolower($name));
     }
 
-    public function categories(): Collection
+    public function categories(array $labels = self::CATEGORIES): Collection
     {
         $all = LearningSkill::orderBy('id')->get();
 
-        return collect(self::CATEGORIES)->map(fn ($name, $code) => $all->first(fn ($s) => strtolower($s->code) === $code)
+        return collect($labels)->map(fn ($name, $code) => $all->first(fn ($s) => strtolower($s->code) === $code)
             ?? $all->first(fn ($s) => self::categoryKey($s->name) === self::categoryKey($name)));
     }
 
@@ -243,9 +240,10 @@ class StudentProgressService
     public function signature(MonthlyReport $report): string
     {
         $report->loadMissing('student');
+        $labels = ReportSkills::forPeriod($report->report_month);
 
         return hash('sha256', json_encode([$this->snapshot($report), $report->student->began_on->toDateString(),
-            $this->categories()->map(fn ($s) => $s?->only(['id', 'is_active']))], JSON_THROW_ON_ERROR));
+            $this->categories($labels)->map(fn ($s) => $s?->only(['id', 'is_active']))], JSON_THROW_ON_ERROR));
     }
 
     private function lock(User $actor, MonthlyReport $report, array $data): MonthlyReport
@@ -272,15 +270,16 @@ class StudentProgressService
     {
         return DB::transaction(function () use ($actor, $report, $data) {
             $report = $this->lock($actor, $report, $data);
-            $categories = $this->categories();
+            $labels = ReportSkills::forPeriod($report->report_month);
+            $categories = $this->categories($labels);
             if ($categories->contains(fn ($s) => ! $s || ! $s->is_active)) {
-                throw ValidationException::withMessages(['skills' => 'Delapan kategori progres perlu tersedia dan aktif. Super Admin dapat memeriksa Kompetensi & Skill.']);
+                throw ValidationException::withMessages(['skills' => 'Semua kategori progres pada periode ini perlu tersedia dan aktif. Super Admin dapat memeriksa Kompetensi & Skill.']);
             }
-            if (array_diff(array_keys((array) ($data['skills'] ?? [])), array_keys(self::CATEGORIES)) !== []) {
+            if (array_diff(array_keys((array) ($data['skills'] ?? [])), array_keys($labels)) !== []) {
                 throw ValidationException::withMessages(['skills' => 'Kategori progres tidak dikenali.']);
             }
-            $rules = ['skills' => ['required', 'array', 'size:8']];
-            foreach (self::CATEGORIES as $code => $name) {
+            $rules = ['skills' => ['required', 'array', 'size:'.count($labels)]];
+            foreach (array_keys($labels) as $code) {
                 $rules["skills.$code"] = ['present', 'array:trend,description'];
                 $rules["skills.$code.trend"] = ['present', 'nullable', Rule::in(self::TRENDS)];
                 $rules["skills.$code.description"] = ['present', 'nullable', 'string', 'max:4000'];

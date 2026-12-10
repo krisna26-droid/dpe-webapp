@@ -4,11 +4,16 @@ namespace App\Services;
 
 use App\Models\LessonSession;
 use App\Models\MonthlyReport;
+use App\Support\ReportSkills;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 class MonthlyReportContentService
 {
+    public const SNAPSHOT_VERSION = 2;
+
+    public const SNAPSHOT_VERSIONS = [self::SNAPSHOT_VERSION, ReportSkills::FOUR_SKILL_SNAPSHOT_VERSION];
+
     public const STATUSES = ['draft' => 'Draf', 'revision' => 'Perlu revisi', 'submitted' => 'Draf lama', 'approved' => 'Selesai'];
 
     public function __construct(private StudentProgressService $progress, private StudentAttendanceService $attendance) {}
@@ -16,11 +21,14 @@ class MonthlyReportContentService
     public function readiness(MonthlyReport $report): array
     {
         $report->loadMissing(['student', 'branch']);
-        $categories = $this->progress->categories();
+        $labels = ReportSkills::forPeriod($report->report_month);
+        $categories = $this->progress->categories($labels);
+        $skillCount = count($labels);
+        $masterCount = $categories->filter()->unique('id')->count();
         $rows = $report->reportSkills()->get();
         $errors = [];
         $completed = 0;
-        foreach (StudentProgressService::CATEGORIES as $code => $label) {
+        foreach ($labels as $code => $label) {
             $skill = $categories->get($code);
             $row = $skill ? $rows->firstWhere('skill_id', $skill->id) : null;
             if (! $skill || ! $skill->is_active) {
@@ -31,11 +39,11 @@ class MonthlyReportContentService
                 $completed++;
             }
         }
-        if ($completed !== 8 || $categories->filter()->unique('id')->count() !== 8) {
-            $errors['skills'] = 'Delapan kategori perkembangan yang berbeda harus tersedia, aktif, dan lengkap.';
+        if ($completed !== $skillCount || $masterCount !== $skillCount) {
+            $errors['skills'] = 'Semua '.$skillCount.' kategori perkembangan harus tersedia, aktif, dan lengkap.';
         }
-        if ($categories->filter()->unique('id')->count() !== 8) {
-            $errors['category_master'] = 'Periksa delapan kategori master yang berbeda melalui Super Admin.';
+        if ($masterCount !== $skillCount) {
+            $errors['category_master'] = 'Periksa '.$skillCount.' kategori master yang berbeda melalui Super Admin.';
         }
         foreach (array_slice(StudentProgressService::CONTENT, 0, 3, true) as $field => $label) {
             if (blank($report->$field) || mb_strlen($report->$field) > 8000) {
@@ -56,7 +64,7 @@ class MonthlyReportContentService
         }
         $videoCount = $this->progress->videoRows($report)->filter(fn ($video) => $this->progress->validVideo($report, $video))->count();
 
-        return ['ready' => $errors === [], 'errors' => $errors, 'completed' => $completed, 'targetReady' => $targetReady,
+        return ['ready' => $errors === [], 'errors' => $errors, 'completed' => $completed, 'skillCount' => $skillCount, 'targetReady' => $targetReady,
             'videoCount' => $videoCount, 'videoShortage' => max(0, $report->video_target - $videoCount)];
     }
 
@@ -109,9 +117,10 @@ class MonthlyReportContentService
 
     public function approvalSnapshot(MonthlyReport $report): array
     {
-        $categories = $this->progress->categories();
+        $labels = ReportSkills::forPeriod($report->report_month);
+        $categories = $this->progress->categories($labels);
         $rows = $report->reportSkills()->get();
-        $skills = collect(StudentProgressService::CATEGORIES)->map(function ($label, $code) use ($categories, $rows) {
+        $skills = collect($labels)->map(function ($label, $code) use ($categories, $rows) {
             $skill = $categories->get($code);
             $row = $skill ? $rows->firstWhere('skill_id', $skill->id) : null;
 
@@ -123,7 +132,9 @@ class MonthlyReportContentService
         $public = $this->identity($report) + $report->only(['development_summary', 'parent_challenges_summary', 'parent_message']);
         $public += ['report_month' => $report->report_month->toDateString(), 'video_target' => $report->video_target, 'skills' => $skills, 'videos' => $videos];
 
-        return ['snapshot_version' => 2, 'report_id' => $report->id, 'cycle_id' => $report->cycle_id,
+        $version = $labels === ReportSkills::FOUR ? ReportSkills::FOUR_SKILL_SNAPSHOT_VERSION : self::SNAPSHOT_VERSION;
+
+        return ['snapshot_version' => $version, 'report_id' => $report->id, 'cycle_id' => $report->cycle_id,
             'student_id' => $report->student_id, 'branch_id' => $report->branch_id, 'teacher_id' => $report->teacher_id,
             'report_month' => $report->report_month->toDateString(), 'due_on' => $report->due_on?->toDateString(),
             'video_target' => $report->video_target, 'video_target_confirmed_at' => $report->video_target_confirmed_at?->toIso8601String(),
@@ -149,7 +160,7 @@ class MonthlyReportContentService
                 return ['name' => $this->text($row['name'] ?? ($code ? StudentProgressService::CATEGORIES[$code] : 'Kategori lama')),
                     'trend' => $this->text($row['trend'] ?? null), 'description' => $this->text($row['description'] ?? null)];
             })->values()->all();
-            if (($snapshot['snapshot_version'] ?? null) !== 2) {
+            if (! in_array($snapshot['snapshot_version'] ?? null, self::SNAPSHOT_VERSIONS, true)) {
                 $notice = 'Persetujuan lama belum menyimpan identitas dan tautan video. Identitas saat ini ditampilkan; isi penilaian mengikuti salinan persetujuan yang tersedia.';
             }
             $data = $identity;

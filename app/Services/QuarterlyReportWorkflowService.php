@@ -9,6 +9,7 @@ use App\Models\ReportCycle;
 use App\Models\Student;
 use App\Models\Teacher;
 use App\Models\User;
+use App\Support\ReportSkills;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -80,15 +81,20 @@ class QuarterlyReportWorkflowService
             abort_unless($actor, 403);
             $report = $this->lock($actor, $report, $data);
             $this->editable($report);
+            $labels = ReportSkills::forPeriod($report->cycle->start_month);
+            $codes = array_keys($labels);
             if ($actor->role_code !== 'teacher') {
                 abort_unless($this->access->canManage($actor), 403);
                 abort_if(array_key_exists('skills', $data) || array_key_exists('parent_note', $data), 403);
-                $data['skills'] = collect(QuarterlyReportContentService::SKILLS)->map(fn ($label, $key) => $report->skills[$key] ?? ['description' => null, 'score' => null])->all();
+                $data['skills'] = collect($labels)->map(fn ($label, $key) => $report->skills[$key] ?? ['description' => null, 'score' => null])->all();
                 $data['parent_note'] = $report->parent_note;
             }
             $before = $report->only(['teacher_id', 'skills', 'parent_note', 'revision_number']);
-            $rules = ['skills' => ['required', 'array:'.implode(',', array_keys(QuarterlyReportContentService::SKILLS)), 'size:'.count(QuarterlyReportContentService::SKILLS)], 'parent_note' => ['present', 'nullable', 'string', 'max:8000']];
-            foreach (QuarterlyReportContentService::SKILLS as $code => $label) {
+            $rules = [
+                'skills' => ['required', 'array:'.implode(',', $codes), 'size:'.count($codes)],
+                'parent_note' => ['present', 'nullable', 'string', 'max:8000'],
+            ];
+            foreach ($codes as $code) {
                 $rules['skills.'.$code] = ['present', 'array:description,score'];
                 $rules['skills.'.$code.'.description'] = ['present', 'nullable', 'string', 'max:4000'];
                 $rules['skills.'.$code.'.score'] = ['present', 'nullable', Rule::in(QuarterlyReportContentService::SCORES)];
@@ -109,7 +115,8 @@ class QuarterlyReportWorkflowService
                 $owner = Validator::make($data, ['teacher_id' => ['required', 'uuid', Rule::in($owners->pluck('id')->all())]])->validate();
                 $report->teacher_id = $owner['teacher_id'];
             }
-            $report->skills = $valid['skills'];
+            $archivedSkills = array_intersect_key($report->skills ?? [], array_diff_key(QuarterlyReportContentService::SKILLS, $labels));
+            $report->skills = $valid['skills'] + $archivedSkills;
             $note = trim($valid['parent_note'] ?? '');
             $report->parent_note = $note === '' ? null : $note;
             if ($report->isDirty()) {

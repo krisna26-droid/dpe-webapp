@@ -46,7 +46,8 @@ class StudentPortalService
             $reasons[] = 'Pembayaran bulan ini belum tervalidasi.';
         }
         $snapshot = $report->approved_snapshot;
-        if ($report->status === 'approved' && (! is_array($snapshot) || ($snapshot['snapshot_version'] ?? null) !== 2
+        if ($report->status === 'approved' && (! is_array($snapshot)
+            || ! in_array($snapshot['snapshot_version'] ?? null, MonthlyReportContentService::SNAPSHOT_VERSIONS, true)
             || ($snapshot['report_id'] ?? null) !== $report->id || ($snapshot['student_id'] ?? null) !== $report->student_id
             || ($snapshot['cycle_id'] ?? null) !== $report->cycle_id || ($snapshot['branch_id'] ?? null) !== $report->branch_id
             || ($snapshot['report_month'] ?? null) !== $report->report_month->toDateString()

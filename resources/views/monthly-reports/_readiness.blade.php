@@ -1,6 +1,6 @@
 @if ($readiness)
     <article class="dpe-dashboard-card dpe-progress-spaced" id="report-readiness">
-        <header class="dpe-dashboard-card__head"><div><h2>Kelengkapan laporan</h2><p>Delapan kategori, ringkasan perkembangan, Challenges, Teacher’s Message, dan target periode diperiksa sebelum laporan diselesaikan.</p></div><span class="dpe-dashboard-badge {{ $readiness['ready'] ? 'dpe-dashboard-badge--success' : 'dpe-dashboard-badge--warning' }}">{{ $readiness['ready'] ? 'Isi lengkap' : 'Perlu dilengkapi' }}</span></header>
+        <header class="dpe-dashboard-card__head"><div><h2>Kelengkapan laporan</h2><p>{{ $readiness['skillCount'] }} kategori, ringkasan perkembangan, Challenges, Teacher’s Message, dan target periode diperiksa sebelum laporan diselesaikan.</p></div><span class="dpe-dashboard-badge {{ $readiness['ready'] ? 'dpe-dashboard-badge--success' : 'dpe-dashboard-badge--warning' }}">{{ $readiness['ready'] ? 'Isi lengkap' : 'Perlu dilengkapi' }}</span></header>
         <div class="dpe-dashboard-card__body">
             @if ($readiness['errors'])<ul class="dpe-monthly-checklist">@foreach ($readiness['errors'] as $field => $message)@if ($field !== 'skills')<li>{{ $message }}</li>@endif
 @endforeach</ul>@else<p>Isian wajib sudah lengkap.</p>@endif

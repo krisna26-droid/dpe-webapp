@@ -25,7 +25,7 @@
         </div>
     </article>
     <article class="dpe-dashboard-card">
-        <header class="dpe-dashboard-card__head"><div><h2>{{ $month->locale('id')->translatedFormat('F Y') }}</h2><p>Delapan kategori progres dan target video ditampilkan untuk siswa-bulan yang dipilih.</p></div><span class="dpe-dashboard-badge">{{ $students->total() }} siswa</span></header>
+        <header class="dpe-dashboard-card__head"><div><h2>{{ $month->locale('id')->translatedFormat('F Y') }}</h2><p>Progres penilaian dan target video per siswa.</p></div><span class="dpe-dashboard-badge">{{ $students->total() }} siswa</span></header>
         @if ($rows->isEmpty())
             <x-dashboard.empty title="Belum ada siswa untuk filter ini" :message="$canManage ? 'Periksa bulan, pendaftaran cabang siswa, atau filter pencarian.' : 'Periksa bulan dan filter. Penugasan siswa, anggota kelas Anda, atau peserta sesi kelas/private harus berlaku pada bulan yang dipilih.'" icon="student" />
         @else
@@ -35,7 +35,7 @@
                     <tr>
                         <td><strong>{{ $row['student']->full_name }}</strong><small>Mulai les {{ $row['student']->began_on->format('d M Y') }}</small></td>
                         <td>{{ $row['report']?->branch?->name ?: $row['student']->enrollments->pluck('branch.name')->filter()->unique()->join(', ') ?: 'Periksa pendaftaran' }}<small>{{ $row['report']?->teacher?->user?->full_name ?: ($row['otherReportOwner'] ? 'Pemilik laporan: Teacher lain' : ($canManage ? 'Teacher laporan belum ditetapkan' : 'Anda ditugaskan mengajar')) }}</small></td>
-                        <td>@if ($row['otherReportOwner'])<span>—</span>@else<span class="dpe-dashboard-badge {{ $row['completed'] === 8 ? 'dpe-dashboard-badge--success' : 'dpe-dashboard-badge--warning' }}">{{ $row['completed'] }} / 8 kategori</span>@endif</td>
+                        <td>@if ($row['otherReportOwner'])<span>—</span>@else<span class="dpe-dashboard-badge {{ $row['completed'] === $row['skillCount'] ? 'dpe-dashboard-badge--success' : 'dpe-dashboard-badge--warning' }}">{{ $row['completed'] }} / {{ $row['skillCount'] }} kategori</span>@endif</td>
                         <td>@if ($row['report'])<strong>{{ $row['videoCount'] }}{{ $row['targetReady'] ? ' / '.$row['report']->video_target : ' video' }}</strong><small>{{ $row['targetReady'] ? 'Kekurangan video tidak memblokir laporan' : 'Target perlu diperiksa oleh Super Admin' }}</small>@elseif ($row['otherReportOwner'])<span>—</span>@else<span>Belum disiapkan</span>@endif</td>
                         <td><x-dashboard.status :status="$row['otherReportOwner'] ? 'other_owner' : ($row['report']?->status ?? 'unprepared')" :label="$row['otherReportOwner'] ? 'Dikelola Teacher lain' : (['draft' => 'Draf', 'revision' => 'Perlu revisi', 'submitted' => 'Draf lama', 'approved' => 'Selesai'][$row['report']?->status] ?? ($row['report']?->status ?: 'Belum ada periode'))" /></td>
                         <td>@if ($row['report'])<a class="dpe-dashboard-button dpe-dashboard-button--soft" href="{{ route($routeBase.'.edit', $row['report']) }}"><x-dashboard.icon name="report" />Buka perkembangan</a>@elseif ($canManage)<a class="dpe-dashboard-button dpe-dashboard-button--primary" href="{{ route($routeBase.'.preparation', ['student' => $row['student'], 'month' => $filters['month']]) }}">Siapkan periode</a>@elseif ($row['otherReportOwner'])<small>Hubungi Admin untuk penetapan pemilik laporan</small>@else<small>Hubungi Admin untuk melengkapi penugasan atau periode sebelumnya</small>@endif</td>

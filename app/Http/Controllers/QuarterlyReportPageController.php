@@ -12,6 +12,7 @@ use App\Services\QuarterlyReportWorkflowService;
 use App\Services\ReportTemplateService;
 use App\Services\StudentPortalService;
 use App\Services\ReportSignatureService;
+use App\Support\ReportSkills;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -78,7 +79,7 @@ class QuarterlyReportPageController extends Controller
         abort_if($request->user()->role_code === 'superadmin', 403);
         $report = $this->workflow->prepare($request->user(), $reportCycle, $request->only('teacher_id', 'expected_snapshot'));
 
-        return redirect()->route($this->base($request).'.edit', $report)->with('success', 'Draf rapor tiga bulan siap. Teacher pemilik dapat mengisi delapan skill dan Note.');
+        return redirect()->route($this->base($request).'.edit', $report)->with('success', 'Draf rapor tiga bulan siap diisi.');
     }
 
     public function show(Request $request, QuarterlyReport $quarterlyReport): View
@@ -95,7 +96,8 @@ class QuarterlyReportPageController extends Controller
         }
 
         return view('quarterly-reports.edit', ['report' => $quarterlyReport->load(['student', 'cycle', 'teacher.user']),
-            'owners' => $this->access->owners($quarterlyReport->cycle), 'expectedSnapshot' => $this->content->signature($quarterlyReport)] + $this->common($request));
+            'owners' => $this->access->owners($quarterlyReport->cycle), 'expectedSnapshot' => $this->content->signature($quarterlyReport),
+            'skillLabels' => ReportSkills::forPeriod($quarterlyReport->cycle->start_month)] + $this->common($request));
     }
 
     public function save(Request $request, QuarterlyReport $quarterlyReport): RedirectResponse
@@ -131,7 +133,11 @@ class QuarterlyReportPageController extends Controller
         $files = $report->files()->with('generatedBy')->orderByDesc('version_number')->get();
         $display = $report->status === 'approved' ? $report->approved_snapshot : $this->content->snapshot($report);
         $skillLabels = $report->status === 'approved' && is_array($display)
-            ? QuarterlyReportContentService::snapshotSkillLabels($display) : QuarterlyReportContentService::SKILLS;
+            ? QuarterlyReportContentService::snapshotSkillLabels($display)
+            : ReportSkills::forPeriod($report->cycle->start_month);
+        $legacySkillSnapshot = $report->status === 'approved' && is_array($display)
+            && ($display['snapshot_version'] ?? 1) < QuarterlyReportContentService::SNAPSHOT_VERSION
+            && $skillLabels === QuarterlyReportContentService::LEGACY_SKILLS;
 
         $deliveryState = $this->portal->quarterlyState($report);
 
@@ -139,7 +145,7 @@ class QuarterlyReportPageController extends Controller
             'gate' => $this->content->gate($report), 'deliveryState' => $deliveryState,
             'delivery' => $this->portal->deliveryStatus($report, $deliveryState), 'history' => $history, 'files' => $files, 'action' => $action,
             'expectedSnapshot' => $this->content->signature($report), 'skillLabels' => $skillLabels,
-            'legacySkillSnapshot' => $report->status === 'approved' && count($skillLabels) < count(QuarterlyReportContentService::SKILLS)] + $this->common($request));
+            'legacySkillSnapshot' => $legacySkillSnapshot] + $this->common($request));
     }
 
     public function finalize(Request $request, QuarterlyReport $quarterlyReport): RedirectResponse
@@ -225,6 +231,6 @@ class QuarterlyReportPageController extends Controller
     {
         return ['routeBase' => $this->base($request), 'monthlyBase' => str_replace('quarterly-reports', 'monthly-reports', $this->base($request)),
             'progressBase' => str_replace('quarterly-reports', 'student-progress', $this->base($request)), 'teacher' => $request->user()->role_code === 'teacher',
-            'statusLabels' => QuarterlyReportContentService::STATUSES, 'skillLabels' => QuarterlyReportContentService::SKILLS];
+            'statusLabels' => QuarterlyReportContentService::STATUSES];
     }
 }
